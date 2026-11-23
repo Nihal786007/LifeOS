@@ -1,4 +1,5 @@
 import { HabitExecutionContext } from "./habitExecutionContextValue";
+import { guardWorkspaceCallbacks, useOptionalWorkspace } from "../workspace/workspaceContext";
 // ==========================================
 // LifeOS Habit Execution Context
 // Version: 1.0
@@ -83,6 +84,7 @@ export function HabitExecutionProvider({
 }: {
   children: ReactNode;
 }) {
+  const workspace = useOptionalWorkspace();
   const {
     habitState,
     replaceHabitState,
@@ -345,7 +347,7 @@ export function HabitExecutionProvider({
 
   return (
     <HabitExecutionContext.Provider
-      value={{
+      value={guardWorkspaceCallbacks(workspace, {
         createHabit,
 
         updateHabit,
@@ -361,7 +363,7 @@ export function HabitExecutionProvider({
         uncompleteHabit,
 
         toggleHabit,
-      }}
+      })}
     >
       {children}
     </HabitExecutionContext.Provider>

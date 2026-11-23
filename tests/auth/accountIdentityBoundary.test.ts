@@ -9,6 +9,7 @@ import type { ReactElement } from "react";
 import ts from "typescript";
 import { selectAuthDataAccess } from "../../src/auth/authState.ts";
 import type { AuthState } from "../../src/auth/types.ts";
+import { cloudWorkspaceIdentity, workspaceKey } from "../../src/workspace/workspaceIdentity.ts";
 
 const require = createRequire(import.meta.url);
 function loadBoundary(auth: AuthState, account: Record<string, unknown>) {
@@ -258,15 +259,27 @@ test("adoption conflict stays gated with its owner and cannot bind the account",
 });
 
 test("canonical provider subtree has an identity key so React cannot reuse A state for B", () => {
-  let owner = "account-a";
+  let owner = "00000000-0000-4000-8000-000000000001";
+  const firstOwner = owner;
+  const canonicalModule = { exports: {} as { CanonicalProviders: (props: object) => ReactElement } };
+  runInNewContext(ts.transpileModule(readFileSync(new URL("../../src/providers/CanonicalProviders.tsx", import.meta.url), "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
+  }).outputText, {
+    module: canonicalModule, exports: canonicalModule.exports,
+    require: (id: string) => id === "react/jsx-runtime" ? require(id)
+      : id.endsWith("/workspaceIdentity") ? { workspaceKey }
+      : new Proxy({}, { get: (_target, name) => String(name) }),
+  });
   const module = { exports: {} as { AppProviders: (props: { children: null }) => ReactElement } };
   const source = readFileSync(new URL("../../src/providers/AppProviders.tsx", import.meta.url), "utf8");
   runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText, {
     module, exports: module.exports,
     require: (id: string) => {
       if (id === "react/jsx-runtime") return require(id);
+      if (id.endsWith("/workspaceIdentity")) return { cloudWorkspaceIdentity };
+      if (id === "./CanonicalProviders") return canonicalModule.exports;
       if (id.endsWith("/AccountDataContext")) return { useAccountData: () => ({ ownerUserId: owner, services: { owner } }), AccountDataProvider: "account-provider" };
-      if (id.endsWith("/AuthDataBoundary")) return { default: "boundary" };
+      if (id.endsWith("/AuthDataBoundary")) return { __esModule: true, default: "boundary" };
       return new Proxy({}, { get: (_target, name) => String(name) });
     },
   });
@@ -274,13 +287,15 @@ test("canonical provider subtree has an identity key so React cannot reuse A sta
     const tree = module.exports.AppProviders({ children: null });
     const account = (tree.props as { children: ReactElement }).children;
     const boundary = (account.props as { children: ReactElement }).children;
+    assert.equal(boundary.type, "boundary", "cloud composition must remain inside AuthDataBoundary");
     const canonical = (boundary.props as { children: ReactElement }).children;
-    return (canonical.type as (props: object) => ReactElement)(canonical.props as object);
+    const shared = (canonical.type as (props: object) => ReactElement)(canonical.props as object);
+    return (shared.type as (props: object) => ReactElement)(shared.props as object);
   }
   const a = canonicalElement();
-  owner = "account-b";
+  owner = "00000000-0000-4000-8000-000000000002";
   const b = canonicalElement();
-  assert.equal(a.key, "account-a");
-  assert.equal(b.key, "account-b");
+  assert.equal(a.key, `cloud:${firstOwner}`);
+  assert.equal(b.key, `cloud:${owner}`);
   assert.notEqual(a.key, b.key);
 });

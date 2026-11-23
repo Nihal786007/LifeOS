@@ -6,6 +6,8 @@ import {
   useState,
 } from "react";
 
+import { useOptionalWorkspace } from "../workspace/workspaceContext";
+
 import type {
   ReactNode,
 } from "react";
@@ -82,6 +84,7 @@ export function AppProvider({
   children:
     ReactNode;
 }) {
+  const workspace = useOptionalWorkspace();
   const {
     captureRepository,
     profileRepository,
@@ -159,6 +162,7 @@ export function AppProvider({
   async function addCapture(
     text: string
   ): Promise<void> {
+    workspace?.assertCurrent();
     const trimmedText =
       text.trim();
 
@@ -167,6 +171,7 @@ export function AppProvider({
     }
 
     const hydratedCaptures = await captureRepository.initialize();
+    workspace?.assertCurrent();
     if (!capturesHydratedRef.current) {
       capturesHydratedRef.current = true;
       capturesRef.current = hydratedCaptures;
@@ -201,7 +206,9 @@ export function AppProvider({
   async function deleteCapture(
     id: number
   ): Promise<void> {
+    workspace?.assertCurrent();
     const hydratedCaptures = await captureRepository.initialize();
+    workspace?.assertCurrent();
     if (!capturesHydratedRef.current) {
       capturesHydratedRef.current = true;
       capturesRef.current = hydratedCaptures;
@@ -301,6 +308,7 @@ export function AppProvider({
     data:
       Partial<UserProfile>
   ) {
+    workspace?.assertCurrent();
     const currentProfile = profileRef.current;
     const changed = (
       Object.keys(data) as (keyof UserProfile)[]

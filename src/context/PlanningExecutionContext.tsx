@@ -8,6 +8,8 @@ import {
   useContext,
 } from "react";
 
+import { useOptionalWorkspace } from "../workspace/workspaceContext";
+
 import type {
   ReactNode,
 } from "react";
@@ -223,6 +225,7 @@ export function PlanningExecutionProvider({
 }: {
   children: ReactNode;
 }) {
+  const workspace = useOptionalWorkspace();
   const {
     lifeGoals,
   } = useLifeGoals();
@@ -250,6 +253,7 @@ export function PlanningExecutionProvider({
   // ==========================================
 
   function getState(): PlanningState {
+    workspace?.assertCurrent();
     return {
       lifeGoals,
 

@@ -198,15 +198,14 @@ export function DataServicesProvider({
   children,
   services,
 }: DataServicesProviderProps) {
-  const [resolvedServices] = useState<DataServices>(() => {
-    return services ?? createUnboundBrowserDataServices();
-  });
+  const resolvedServices = services ?? createUnboundBrowserDataServices();
 
   const [executionHistoryPersistence, setExecutionHistoryPersistence] =
     useState<{
+      services: DataServices;
       phase: ExecutionHistoryPersistencePhase;
       error: string | null;
-    }>({ phase: "uninitialized", error: null });
+    }>({ services: resolvedServices, phase: "uninitialized", error: null });
 
   useEffect(() => {
     let active = true;
@@ -215,13 +214,13 @@ export function DataServicesProvider({
     );
 
     void ExecutionHistoryService.initialize((phase) => {
-      if (active) setExecutionHistoryPersistence({ phase, error: null });
+      if (active) setExecutionHistoryPersistence({ services: resolvedServices, phase, error: null });
     }).then(() => {
-      if (active) setExecutionHistoryPersistence({ phase: "hydrated", error: null });
+      if (active) setExecutionHistoryPersistence({ services: resolvedServices, phase: "hydrated", error: null });
     }).catch((error: unknown) => {
       if (!active) return;
       const message = error instanceof Error ? error.message : String(error);
-      setExecutionHistoryPersistence({ phase: "error", error: message });
+      setExecutionHistoryPersistence({ services: resolvedServices, phase: "error", error: message });
       console.error("Execution History persistence initialization failed", error);
     });
 
@@ -231,14 +230,16 @@ export function DataServicesProvider({
     };
   }, [resolvedServices]);
 
-  if (executionHistoryPersistence.phase !== "hydrated") {
+  const currentPersistence = executionHistoryPersistence.services === resolvedServices
+    ? executionHistoryPersistence : { phase: "uninitialized", error: null };
+  if (currentPersistence.phase !== "hydrated") {
     return (
       <div
         className="flex min-h-dvh items-center justify-center bg-slate-950 px-6 text-center text-sm text-slate-400"
-        role={executionHistoryPersistence.phase === "error" ? "alert" : "status"}
+        role={currentPersistence.phase === "error" ? "alert" : "status"}
       >
-        {executionHistoryPersistence.phase === "error"
-          ? `Execution history could not be loaded. ${executionHistoryPersistence.error ?? "Reload LifeOS to try again."}`
+        {currentPersistence.phase === "error"
+          ? `Execution history could not be loaded. ${currentPersistence.error ?? "Reload LifeOS to try again."}`
           : "Loading your activity history…"}
       </div>
     );
