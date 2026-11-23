@@ -180,13 +180,18 @@ export async function mountWorkspace(strict = false) {
   const root = createRoot(dom.window.document.getElementById("root")!);
   let mounted = true;
   return {
+    load, document: dom.window.document,
     errors, renders, networkCalls: () => networkCalls, text: () => dom.window.document.body.textContent ?? "",
     value: () => { if (!current) throw new Error("Canonical probe has not mounted"); return current; },
-    render: async (identity: WorkspaceIdentity, services: DataServices) => {
+    render: async (identity: WorkspaceIdentity, services: DataServices, children?: ReactNode) => {
       await act(async () => { root.render(createElement(strict ? StrictMode : "div", null,
-        createElement(Providers, { identity, services }, createElement(Probe)))); });
+        createElement(Providers, { identity, services }, createElement(Probe), children))); });
     },
-    flush: async (operation: () => unknown) => { await act(async () => { await operation(); }); },
+    flush: async <T,>(operation: () => T | Promise<T>): Promise<T> => {
+      let result!: T;
+      await act(async () => { result = await operation(); });
+      return result;
+    },
     unmount: async () => { if (mounted) { await act(async () => root.unmount()); mounted = false; } },
     close: async () => {
       try { if (mounted) await act(async () => root.unmount()); }
