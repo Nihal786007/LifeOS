@@ -18,7 +18,7 @@ test("native schema creation records version and owner in a stable version-indep
   const owner = await nativeTransaction<unknown>(native, "metadata", "readonly", (tx, result) => {
     const request = tx.objectStore("metadata").get("workspace"); request.onsuccess = () => result(request.result);
   });
-  assert.deepEqual(owner, { key: "workspace", owner: "local:11111111-1111-4111-8111-111111111111", version: 1 });
+  assert.deepEqual(owner, { key: "workspace", owner: "local:11111111-1111-4111-8111-111111111111", version: LOCAL_SCHEMA_VERSION });
   assert.equal(localDatabaseName(localA), localDatabaseName({ ...localA }));
 });
 
@@ -154,8 +154,10 @@ test("wrong owner metadata is rejected without rewriting or deleting it", async 
     db.createObjectStore("records", { keyPath: ["collection", "id"] }).createIndex("by-collection", "collection");
     tx.objectStore("metadata").add({ key: "workspace", owner: "local:wrong-owner", version: 1 });
   });
+  raw.close();
   await assert.rejects(f.database().open(), hasCode("schema-mismatch"));
-  const stored = await nativeTransaction<{ owner: string }>(raw, "metadata", "readonly", (tx, result) => {
+  const reopened = await f.native(undefined, 1);
+  const stored = await nativeTransaction<{ owner: string }>(reopened, "metadata", "readonly", (tx, result) => {
     const req = tx.objectStore("metadata").get("workspace"); req.onsuccess = () => result(req.result);
   });
   assert.equal(stored.owner, "local:wrong-owner");
@@ -163,23 +165,25 @@ test("wrong owner metadata is rejected without rewriting or deleting it", async 
 
 test("an existing incompatible schema fails closed instead of auto-repairing stores", async t => {
   const f = indexedFixture(t); const raw = await f.native(undefined, 1, db => { db.createObjectStore("unrelated"); });
+  raw.close();
   await assert.rejects(f.database().open(), hasCode("schema-mismatch"));
   assert.deepEqual([...raw.objectStoreNames], ["unrelated"]);
 });
 
 test("wrong metadata key path is rejected even if the owner row looks valid", async t => {
   const f = indexedFixture(t);
-  await f.native(undefined, 1, (db, tx) => {
+  const raw = await f.native(undefined, 1, (db, tx) => {
     db.createObjectStore("metadata");
     db.createObjectStore("records", { keyPath: ["collection", "id"] }).createIndex("by-collection", "collection");
     tx.objectStore("metadata").put({ key: "workspace", owner: "local:11111111-1111-4111-8111-111111111111", version: 1 }, "workspace");
   });
+  raw.close();
   await assert.rejects(f.database().open(), hasCode("schema-mismatch"));
 });
 
 test("future database versions reject old application code without downgrade or reset", async t => {
-  const f = indexedFixture(t); const raw = await f.native(undefined, 2, db => { db.createObjectStore("keep"); });
-  await assert.rejects(f.database().open(), hasCode("version-mismatch")); assert.equal(raw.version, 2);
+  const f = indexedFixture(t); const raw = await f.native(undefined, LOCAL_SCHEMA_VERSION + 1, db => { db.createObjectStore("keep"); });
+  await assert.rejects(f.database().open(), hasCode("version-mismatch")); assert.equal(raw.version, LOCAL_SCHEMA_VERSION + 1);
 });
 
 test("failed native upgrade rolls back schema and records from the previous version", async t => {
@@ -229,7 +233,7 @@ test("an unresponsive open times out and its late connection is closed using a d
 
 test("versionchange retires an old connection so an external upgrade is not blocked", async t => {
   const f = indexedFixture(t); const db = f.database(); await putRecord(db, "preserved");
-  const future = await f.native(db.name, 2); assert.equal(future.version, 2);
+  const future = await f.native(db.name, LOCAL_SCHEMA_VERSION + 1); assert.equal(future.version, LOCAL_SCHEMA_VERSION + 1);
   await assert.rejects(readRecord(db), hasCode("closed"));
   const value = await nativeTransaction<unknown>(future, "records", "readonly", (tx, result) => {
     const req = tx.objectStore("records").get(["synthetic", "1"]); req.onsuccess = () => result(req.result.value);

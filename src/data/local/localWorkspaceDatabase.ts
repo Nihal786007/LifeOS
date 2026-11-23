@@ -3,7 +3,7 @@ import { localWorkspaceIdentity, workspaceKey } from "../../workspace/workspaceI
 import { openLocalConnection } from "./indexedDBConnection.ts";
 import { LocalStorageError, storageError } from "./localStorageError.ts";
 
-export const LOCAL_SCHEMA_VERSION = 1;
+export const LOCAL_SCHEMA_VERSION = 2;
 export const LOCAL_RECORDS_STORE = "records";
 const META = "metadata";
 const PREFIX = "lifeos-universal-local-";
@@ -17,7 +17,7 @@ export interface LocalDatabaseOptions {
 
 const observers = new Map<string, Set<(event: Change) => void>>();
 const collectionValid = (value: string) => typeof value === "string" && /^[a-z][a-z0-9_-]{0,63}$/.test(value);
-const idValid = (value: string) => typeof value === "string" && value.length > 0 && value.length <= 200;
+const idValid = (value: string) => typeof value === "string" && value.length > 0;
 
 export function localDatabaseName(identity: WorkspaceIdentity): string {
   workspaceKey(identity);
@@ -68,12 +68,30 @@ export class LocalWorkspaceDatabase {
     catch { throw new LocalStorageError("unavailable"); }
     if (!factory) throw new LocalStorageError("unavailable");
     const opening = openLocalConnection({ factory, name: this.name, version: LOCAL_SCHEMA_VERSION,
-      upgrade: (database, transaction, oldVersion) => {
-        if (oldVersion !== 0) throw new LocalStorageError("version-mismatch");
-        database.createObjectStore(META, { keyPath: "key" });
-        const records = database.createObjectStore(LOCAL_RECORDS_STORE, { keyPath: ["collection", "id"] });
-        records.createIndex("by-collection", "collection");
-        transaction.objectStore(META).add({ key: "workspace", owner: workspaceKey(this.identity), version: LOCAL_SCHEMA_VERSION });
+      upgrade: (database, transaction, oldVersion, fail) => {
+        if (oldVersion > 1) throw new LocalStorageError("version-mismatch");
+        if (oldVersion === 0) {
+          database.createObjectStore(META, { keyPath: "key" });
+          database.createObjectStore(LOCAL_RECORDS_STORE, { keyPath: ["collection", "id"] }).createIndex("by-collection", "collection");
+        }
+        if (!database.objectStoreNames.contains(META) || !database.objectStoreNames.contains(LOCAL_RECORDS_STORE) || database.objectStoreNames.length !== 2) throw new LocalStorageError("schema-mismatch");
+        const metadata = transaction.objectStore(META);
+        const records = transaction.objectStore(LOCAL_RECORDS_STORE);
+        if (metadata.keyPath !== "key" || metadata.autoIncrement || records.autoIncrement ||
+          JSON.stringify(records.keyPath) !== JSON.stringify(["collection", "id"]) ||
+          !records.indexNames.contains("by-collection") || records.index("by-collection").keyPath !== "collection") {
+          throw new LocalStorageError("schema-mismatch");
+        }
+        records.createIndex("by-domain-order", ["collection", "value.order"]);
+        const next = { key: "workspace", owner: workspaceKey(this.identity), version: LOCAL_SCHEMA_VERSION };
+        if (oldVersion === 0) metadata.add(next);
+        else {
+          const request = metadata.get("workspace");
+          request.onsuccess = () => {
+            if (!request.result || request.result.owner !== next.owner || request.result.version !== 1) fail(new LocalStorageError("schema-mismatch"));
+            else metadata.put(next);
+          };
+        }
       },
       onRetired: () => this.close(), onUnexpectedClose: () => this.close(),
     });
@@ -91,7 +109,9 @@ export class LocalWorkspaceDatabase {
         const metadata = transaction.objectStore(META);
         let valid = metadata.keyPath === "key" && !metadata.autoIncrement && !store.autoIncrement &&
           JSON.stringify(store.keyPath) === JSON.stringify(["collection", "id"]) &&
-          store.indexNames.length === 1 && store.indexNames.contains("by-collection") &&
+          store.indexNames.length === 2 && store.indexNames.contains("by-domain-order") &&
+          JSON.stringify(store.index("by-domain-order").keyPath) === JSON.stringify(["collection", "value.order"]) &&
+          !store.index("by-domain-order").unique && !store.index("by-domain-order").multiEntry && store.indexNames.contains("by-collection") &&
           store.index("by-collection").keyPath === "collection" &&
           !store.index("by-collection").unique && !store.index("by-collection").multiEntry;
         const request = transaction.objectStore(META).get("workspace");

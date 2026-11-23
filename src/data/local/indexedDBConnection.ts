@@ -5,7 +5,7 @@ export interface OpenLocalConnectionOptions {
   factory: IDBFactory;
   name: string;
   version: number;
-  upgrade(database: IDBDatabase, transaction: IDBTransaction, oldVersion: number): void;
+  upgrade(database: IDBDatabase, transaction: IDBTransaction, oldVersion: number, fail: (error: unknown) => void): void;
   onRetired(): void;
   onUnexpectedClose(): void;
   timeoutMs?: number;
@@ -38,7 +38,10 @@ export function openLocalConnection(options: OpenLocalConnectionOptions): {
       if (!transaction) { finishError(new LocalStorageError("schema-mismatch"), "schema-mismatch"); return; }
       if (abandoned) { try { transaction.abort(); } catch { /* Already terminal. */ } return; }
       try {
-        const result: unknown = options.upgrade(request.result, transaction, event.oldVersion);
+        const result: unknown = options.upgrade(request.result, transaction, event.oldVersion, error => {
+          upgradeFailure = storageError(error, "schema-mismatch");
+          try { transaction.abort(); } catch { /* Already terminal. */ }
+        });
         if (result && typeof result === "object" && "then" in result) {
           void Promise.resolve(result).catch(() => undefined);
           throw new LocalStorageError("invalid-transaction");
