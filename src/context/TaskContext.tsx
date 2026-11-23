@@ -157,6 +157,27 @@ export function TaskProvider({
   // Orchestration Synchronization
   // ==========================================
 
+  // A local atomic commit supersedes optimistic snapshot filters. Re-read rather
+  // than calling replaceTasks(), which would create another persistence write.
+  useEffect(() => {
+    const execution = taskRepository.execution;
+    if (!execution) return;
+    let active = true; let ticket = 0;
+    const refresh = () => {
+      const currentTicket = ++ticket;
+      const phase = execution.getStatus().phase;
+      if (phase !== "saved" && phase !== "recovered") return;
+      const version = replacementVersionRef.current;
+      void taskRepository.readCurrent().then(rows => {
+        if (!active || currentTicket !== ticket || version !== replacementVersionRef.current) return;
+        expectedWatchTasksRef.current = null; watchBlockedAfterFailureRef.current = false;
+        tasksRef.current = rows; setTasks(rows); setTaskPersistence({ phase: "hydrated", error: null });
+      }).catch(() => { if (active && currentTicket === ticket) setTaskPersistence({ phase: "error", error: "Saved Task state could not be reloaded. Reopen the workspace to verify it." }); });
+    };
+    const stop = execution.subscribe(refresh);
+    return () => { active = false; ticket++; stop(); };
+  }, [taskRepository]);
+
   function replaceTasks(
     nextTasks: Task[]
   ): boolean {

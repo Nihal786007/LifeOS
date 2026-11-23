@@ -7,7 +7,7 @@ import type {
   ExecutionRecord,
 } from "../shared/execution";
 
-import { XPAwardEngine } from "./XPAwardEngine";
+import { XPAwardEngine } from "./XPAwardEngine.ts";
 
 // ==========================================
 // Result

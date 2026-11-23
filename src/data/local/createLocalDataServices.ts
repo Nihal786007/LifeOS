@@ -3,13 +3,17 @@ import type { WorkspaceIdentity } from "../../workspace/workspaceIdentity";
 import { LocalWorkspaceDatabase } from "./localWorkspaceDatabase.ts";
 import type { LocalDatabaseOptions } from "./localWorkspaceDatabase";
 import { IndexedDBCaptureRepository } from "./indexedDBCaptureRepository.ts";
+import { LocalTaskExecution } from "./localTaskExecution.ts";
 import { IndexedDBTaskRepository, IndexedDBPlanningRepository, IndexedDBHabitRepository, IndexedDBExecutionHistoryRepository,
   IndexedDBProfileRepository, IndexedDBAtlasMemoryRepository, IndexedDBNotificationStateRepository } from "./indexedDBCanonicalRepositories.ts";
 
 /** Explicit injection only. Never called by authenticated startup or a public local route. */
 export function createLocalDataServices(identity: WorkspaceIdentity, options: LocalDatabaseOptions = {}) {
   const database = new LocalWorkspaceDatabase(identity, options);
-  const taskRepository = new IndexedDBTaskRepository(database);
+  const execution = new LocalTaskExecution(database, async () => {
+    await Promise.all([taskRepository.scope.flush(), planningRepository.scope.flush(), executionHistoryRepository.scope.flush()]);
+  });
+  const taskRepository = new IndexedDBTaskRepository(database, execution);
   const planningRepository = new IndexedDBPlanningRepository(database);
   const habitRepository = new IndexedDBHabitRepository(database);
   const executionHistoryRepository = new IndexedDBExecutionHistoryRepository(database);
@@ -24,7 +28,7 @@ export function createLocalDataServices(identity: WorkspaceIdentity, options: Lo
     services, database,
     initialize: async () => { await Promise.all(Object.values(services).map(port => port.initialize())); },
     /** Barrier for queued local writes only, never cloud sync or a multi-domain transaction. */
-    settle: async () => { await Promise.all(ports.map(port => port.scope.flush())); },
-    close: () => { for (const port of ports) port.dispose(); captureRepository.dispose(); database.close(); },
+    settle: async () => { await execution.settle(); await Promise.all(ports.map(port => port.scope.flush())); },
+    close: () => { execution.dispose(); for (const port of ports) port.dispose(); captureRepository.dispose(); database.close(); },
   };
 }

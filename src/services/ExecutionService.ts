@@ -31,7 +31,7 @@ import type {
 
 import {
   TaskRelationshipEngine,
-} from "../engines/TaskRelationshipEngine";
+} from "../engines/TaskRelationshipEngine.ts";
 
 import type {
   TaskRelationshipScope,

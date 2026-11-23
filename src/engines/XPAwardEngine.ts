@@ -5,7 +5,7 @@
 
 import type { ExecutionType } from "../shared/execution";
 
-import { XP_REWARDS } from "../shared/xp";
+import { XP_REWARDS } from "../shared/xp.ts";
 
 export class XPAwardEngine {
   static getXP(

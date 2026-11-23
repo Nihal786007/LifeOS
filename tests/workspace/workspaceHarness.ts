@@ -187,8 +187,8 @@ export async function mountWorkspace(strict = false) {
       await act(async () => { root.render(createElement(strict ? StrictMode : "div", null,
         createElement(Providers, { identity, services }, createElement(Probe), children))); });
     },
-    flush: async <T,>(operation: () => T | Promise<T>): Promise<T> => {
-      let result!: T;
+    flush: async <T,>(operation: () => T): Promise<Awaited<T>> => {
+      let result!: Awaited<T>;
       await act(async () => { result = await operation(); });
       return result;
     },

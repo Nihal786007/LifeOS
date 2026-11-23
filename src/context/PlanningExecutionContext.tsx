@@ -6,9 +6,15 @@
 import {
   createContext,
   useContext,
+  useSyncExternalStore,
 } from "react";
 
 import { useOptionalWorkspace } from "../workspace/workspaceContext";
+import { useDataServices } from "../data/DataServicesContext";
+import type { TaskExecutionOutcome, TaskExecutionStatus } from "../data/tasks/taskExecutionBoundary";
+const IDLE_EXECUTION: TaskExecutionStatus = Object.freeze({ phase: "idle" });
+const noExecutionSubscription = () => () => undefined;
+const idleExecutionSnapshot = () => IDLE_EXECUTION;
 
 import type {
   ReactNode,
@@ -77,6 +83,7 @@ import type { TaskCreationAcceptance } from "../shared/taskMutation";
 // ==========================================
 
 interface PlanningExecutionContextType {
+  taskExecutionStatus: TaskExecutionStatus | null;
   // ========================================
   // Life Goal Planning
   // ========================================
@@ -148,11 +155,11 @@ interface PlanningExecutionContextType {
 
   completeTask: (
     taskId: number
-  ) => void;
+  ) => void | Promise<TaskExecutionOutcome>;
 
   uncompleteTask: (
     taskId: number
-  ) => void;
+  ) => void | Promise<TaskExecutionOutcome>;
 
   deleteTask: (
     taskId: number
@@ -226,6 +233,11 @@ export function PlanningExecutionProvider({
   children: ReactNode;
 }) {
   const workspace = useOptionalWorkspace();
+  const { taskRepository } = useDataServices();
+  const localExecution = workspace?.identity.kind === "local" ? taskRepository.execution : undefined;
+  if (localExecution && localExecution.owner !== workspace?.key) throw new Error("Task execution workspace does not match");
+  const taskExecutionStatus = useSyncExternalStore(localExecution?.subscribe ?? noExecutionSubscription,
+    localExecution?.getStatus ?? idleExecutionSnapshot, localExecution?.getStatus ?? idleExecutionSnapshot);
   const {
     lifeGoals,
   } = useLifeGoals();
@@ -254,6 +266,7 @@ export function PlanningExecutionProvider({
 
   function getState(): PlanningState {
     workspace?.assertCurrent();
+    if (localExecution?.getStatus().phase === "saving") throw new Error("Wait for local Task execution to settle before changing Planning");
     return {
       lifeGoals,
 
@@ -637,6 +650,8 @@ export function PlanningExecutionProvider({
   function completeTask(
     taskId: number
   ) {
+    workspace?.assertCurrent();
+    if (localExecution && workspace) return localExecution.execute({ operationId: crypto.randomUUID(), taskId, completed: true }, workspace);
     const result =
       ExecutionCoordinator.completeTask(
         getState(),
@@ -651,6 +666,8 @@ export function PlanningExecutionProvider({
   function uncompleteTask(
     taskId: number
   ) {
+    workspace?.assertCurrent();
+    if (localExecution && workspace) return localExecution.execute({ operationId: crypto.randomUUID(), taskId, completed: false }, workspace);
     const result =
       ExecutionCoordinator.uncompleteTask(
         getState(),
@@ -821,6 +838,7 @@ export function PlanningExecutionProvider({
   return (
     <PlanningExecutionContext.Provider
       value={{
+        taskExecutionStatus: localExecution ? taskExecutionStatus : null,
         createLifeGoal,
         updateLifeGoal,
 
@@ -851,6 +869,9 @@ export function PlanningExecutionProvider({
         deleteLifeGoal,
       }}
     >
+      {localExecution && taskExecutionStatus.phase !== "idle" && <p role={taskExecutionStatus.phase === "failed" || taskExecutionStatus.phase === "unknown" ? "alert" : "status"} className="px-4 py-2 text-sm text-lifeos-text-secondary">
+        {taskExecutionStatus.phase === "saving" ? "Saving Task execution…" : taskExecutionStatus.phase === "failed" ? "Task execution was not saved. Existing saved data was preserved." : taskExecutionStatus.phase === "unknown" ? "Task execution may have completed. Reconcile the operation before retrying." : taskExecutionStatus.phase === "recovered" ? "Previously committed Task execution was verified on this device." : "Task execution saved on this device."}
+      </p>}
       {children}
     </PlanningExecutionContext.Provider>
   );

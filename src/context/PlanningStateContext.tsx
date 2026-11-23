@@ -39,7 +39,7 @@ export function PlanningStateProvider({
 }: {
   children: ReactNode;
 }) {
-  const { planningRepository } = useDataServices();
+  const { planningRepository, taskRepository } = useDataServices();
   const [planningState, setPlanningState] =
     useState<PlanningRepositoryState>(EMPTY_PLANNING_STATE);
   const [planningPersistence, setPlanningPersistence] = useState<{
@@ -102,6 +102,25 @@ export function PlanningStateProvider({
       unsubscribe();
     };
   }, [planningRepository]);
+
+  useEffect(() => {
+    const execution = taskRepository.execution;
+    if (!execution) return;
+    let active = true; let ticket = 0;
+    const refresh = () => {
+      const currentTicket = ++ticket;
+      const phase = execution.getStatus().phase;
+      if (phase !== "saved" && phase !== "recovered") return;
+      const version = replacementVersionRef.current;
+      void planningRepository.initialize().then(state => {
+        if (!active || currentTicket !== ticket || version !== replacementVersionRef.current) return;
+        expectedWatchStateRef.current = null; watchBlockedAfterFailureRef.current = false;
+        setPlanningState(state); setPlanningPersistence({ phase: "hydrated", error: null });
+      }).catch(() => { if (active && currentTicket === ticket) setPlanningPersistence({ phase: "error", error: "Saved Planning state could not be reloaded. Reopen the workspace to verify it." }); });
+    };
+    const stop = execution.subscribe(refresh);
+    return () => { active = false; ticket++; stop(); };
+  }, [planningRepository, taskRepository]);
 
   function replacePlanningState(nextState: PlanningRepositoryState) {
     if (!hydrated) {

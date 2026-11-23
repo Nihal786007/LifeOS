@@ -1,4 +1,5 @@
 import type { Task } from "../../shared/types";
+import type { TaskExecutionBoundary } from "./taskExecutionBoundary";
 
 export type TaskPersistencePhase =
   | "uninitialized"
@@ -12,6 +13,8 @@ export type TaskRepositoryEvent =
   | { type: "error"; error: Error };
 
 export interface AsyncTaskRepository {
+  /** Present only on explicitly injected local services; all other ports retain their behavior. */
+  readonly execution?: TaskExecutionBoundary;
   initialize(
     onPhase?: (phase: "opening" | "migration") => void
   ): Promise<Task[]>;

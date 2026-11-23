@@ -3,16 +3,17 @@
 // Kernel v4.0
 // ==========================================
 
-import { PlanningKernel } from "./PlanningKernel";
-import { PlanningTransitionEngine } from "./PlanningTransitionEngine";
-import { XPAutomationEngine } from "./XPAutomationEngine";
+import { PlanningKernel } from "./PlanningKernel.ts";
+import { PlanningTransitionEngine } from "./PlanningTransitionEngine.ts";
+import { XPAutomationEngine } from "./XPAutomationEngine.ts";
 
-import { ExecutionHistoryService } from "../services/ExecutionHistoryService";
+import { ExecutionHistoryService } from "../services/ExecutionHistoryService.ts";
 
 import type {
   ExecutionResult,
   ExecutionState,
 } from "../services/ExecutionService";
+import type { ExecutionRecord } from "../shared/execution";
 
 export class ExecutionKernel {
   // ==========================================
@@ -22,6 +23,19 @@ export class ExecutionKernel {
   static execute(
     result: ExecutionResult,
     previousState?: ExecutionState
+  ): ExecutionResult {
+    if (result.executionRecords.length === 0) return result;
+    const prepared = this.prepare(result, previousState, ExecutionHistoryService.getAll());
+    ExecutionHistoryService.append(prepared.executionRecords);
+    return prepared;
+  }
+
+  /** Same canonical rules, explicit committed History, no persistence side effects.
+   * The trusted local unit of work owns the enclosing native transaction. */
+  static prepare(
+    result: ExecutionResult,
+    previousState: ExecutionState | undefined,
+    executionHistory: ExecutionRecord[]
   ): ExecutionResult {
     if (result.executionRecords.length === 0) {
       return result;
@@ -77,9 +91,6 @@ export class ExecutionKernel {
     // XP Automation
     // ==========================================
 
-    const executionHistory =
-      ExecutionHistoryService.getAll();
-
     const xpResult =
       XPAutomationEngine.process(
         result.executionRecords,
@@ -90,12 +101,10 @@ export class ExecutionKernel {
       xpResult.records;
 
     // ==========================================
-    // Persist Final Execution History
+    // Prepared Final Execution History
     // ==========================================
 
-    ExecutionHistoryService.append(
-      result.executionRecords
-    );
+    // The caller commits the complete prepared result at its persistence boundary.
 
     // ==========================================
     // Future Execution Consumers

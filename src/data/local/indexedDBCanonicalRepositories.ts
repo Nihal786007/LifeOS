@@ -15,6 +15,7 @@ import { LocalOrderedCollection, LocalRepositoryScope } from "./localRepositoryS
 import { check, copy, collection, taskValid, goalValid, monthValid, weekValid, habitValid, completionValid,
   executionValid, profileValid, notificationValid, validatePlanning, validateHabits, validateMemory, validId } from "./localRecordValidation.ts";
 import { storageError } from "./localStorageError.ts";
+import type { TaskExecutionBoundary } from "../tasks/taskExecutionBoundary";
 
 const id = (row: { id: number | string }) => String(row.id);
 const goals = (db: LocalWorkspaceDatabase) => new LocalOrderedCollection<LifeGoal>(db, "life-goals", rows => collection(rows, goalValid, id), id);
@@ -22,9 +23,11 @@ const months = (db: LocalWorkspaceDatabase) => new LocalOrderedCollection<Monthl
 const weeks = (db: LocalWorkspaceDatabase) => new LocalOrderedCollection<WeeklyTarget>(db, "weekly-focuses", rows => collection(rows, weekValid, id), id);
 
 export class IndexedDBTaskRepository implements AsyncTaskRepository {
+  readonly execution?: TaskExecutionBoundary;
   private readonly db: LocalWorkspaceDatabase;
   private readonly rows; readonly scope;
-  constructor(db: LocalWorkspaceDatabase) {
+  constructor(db: LocalWorkspaceDatabase, execution?: TaskExecutionBoundary) {
+    this.execution = execution;
     this.db = db;
     this.rows = new LocalOrderedCollection<Task>(db, "tasks", rows => collection(rows, taskValid, id), id);
     this.scope = new LocalRepositoryScope(db, ["tasks", "weekly-focuses"]);
