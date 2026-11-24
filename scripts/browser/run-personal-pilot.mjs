@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { release, tmpdir } from "node:os";
@@ -13,27 +15,48 @@ const tempRoot = await realpath(tmpdir());
 const profile = await mkdtemp(join(tempRoot, "lifeos-personal-pilot-"));
 const downloads = join(profile, "downloads");
 await mkdir(downloads);
-const assets = new Map([["/", await readFile("dist-personal/index.html")]]);
+const base = "/personal/";
+const html = await readFile("dist-personal/index.html");
+const assets = new Map([[base, html], [base + "index.html", html]]);
+for (const name of ["manifest.webmanifest", "service-worker.js", "icon-192.png", "icon-512.png", "icon-maskable.png", "personal-release.json"]) {
+  assets.set(base + name, await readFile("dist-personal/" + name));
+}
 for (const name of await readdir("dist-personal/assets")) {
   assert.match(name, /^[-a-zA-Z0-9_]+\.(?:js|css)$/);
   const bytes = await readFile("dist-personal/assets/" + name);
   assert.equal(containsBundleExposure(bytes.toString()), false);
-  assets.set("/assets/" + name, bytes);
+  assets.set(base + "assets/" + name, bytes);
 }
 const server = createServer((req, res) => {
   if (!assets.has(req.url)) { res.writeHead(404).end(); return; }
   res.setHeader("Content-Type", req.url.endsWith(".js") ? "application/javascript" :
-    req.url.endsWith(".css") ? "text/css" : "text/html");
+    req.url.endsWith(".css") ? "text/css" : req.url.endsWith(".png") ? "image/png" :
+      req.url.endsWith(".webmanifest") ? "application/manifest+json" : req.url.endsWith(".json") ? "application/json" : "text/html");
   res.end(assets.get(req.url));
 });
-await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
-const origin = "http://127.0.0.1:" + server.address().port;
-const chrome = spawn(executable, ["--headless", "--remote-debugging-port=0", "--user-data-dir=" + profile,
+function startServer() {
+  return new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(5296, "127.0.0.1", () => {
+      server.off("error", reject);
+      resolve();
+    });
+  });
+}
+async function stopServer() {
+  if (server.listening) {
+    const closed = new Promise(resolve => server.close(resolve));
+    server.closeAllConnections();
+    await closed;
+  }
+}
+const origin = "http://127.0.0.1:5296";
+const manifestId = origin + base;
+const chromeArgs = ["--headless", "--remote-debugging-port=0", "--user-data-dir=" + profile,
   "--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--disable-component-update",
-  "--disable-sync", "--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", "about:blank"],
-{ windowsHide: true, stdio: "ignore" });
+  "--disable-sync", "--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", "about:blank"];
 let spawnError;
-chrome.once("error", error => { spawnError = error; });
+let chrome, browser, page, targetId, endpoint, version, nativeInstalled;
 async function poll(fn) {
   let failure;
   for (let i = 0; i < 100; i++) {
@@ -88,23 +111,49 @@ async function connect(url, onEvent = () => undefined) {
 }
 
 
-let browser, page;
-try {
-  const port = await poll(async () => Number((await readFile(join(profile, "DevToolsActivePort"), "utf8")).split(/\r?\n/)[0]));
-  const endpoint = "http://127.0.0.1:" + port;
-  const get = async path => (await fetch(endpoint + path)).json();
-  const version = await get("/json/version");
+const get = async path => (await fetch(endpoint + path, { signal: AbortSignal.timeout(1000) })).json();
+async function startChrome() {
+  spawnError = undefined;
+  chrome = spawn(executable, chromeArgs, { windowsHide: true, stdio: "ignore" });
+  chrome.once("error", error => { spawnError = error; });
+  version = await poll(async () => {
+    const port = Number((await readFile(join(profile, "DevToolsActivePort"), "utf8")).split(/\r?\n/)[0]);
+    endpoint = "http://127.0.0.1:" + port;
+    return get("/json/version");
+  });
   browser = await connect(version.webSocketDebuggerUrl);
   await browser.send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: downloads });
-  const { targetId } = await browser.send("Target.createTarget", { url: "about:blank" });
+}
+async function stopChrome() {
+  page?.close();
+  page = undefined;
+  const exited = chrome?.exitCode === null && chrome.signalCode === null && chrome.pid ? once(chrome, "exit") : undefined;
+  if (browser) {
+    await Promise.race([browser.send("Browser.close").catch(() => undefined), delay(1000)]);
+    browser.close();
+    browser = undefined;
+  }
+  if (exited) {
+    const clean = await Promise.race([exited.then(() => true), delay(4000).then(() => false)]);
+    if (!clean) {
+      chrome.kill();
+      await exited;
+      throw Error("Chrome did not close normally.");
+    }
+  }
+}
+const outside = [];
+const exceptions = [];
+const contentPolicyViolations = [];
+const cacheResponses = new Set();
+async function attach(id) {
+  page?.close();
+  targetId = id;
   const target = await poll(async () => {
     const row = (await get("/json/list")).find(candidate => candidate.id === targetId);
     assert.ok(row);
     return row;
   });
-  const outside = [];
-  const exceptions = [];
-  const contentPolicyViolations = [];
   page = await connect(target.webSocketDebuggerUrl, message => {
     if (message.method === "Network.requestWillBeSent") {
       const url = message.params.request.url;
@@ -112,6 +161,9 @@ try {
           url !== "about:blank" && !url.startsWith("data:")) outside.push(new URL(url).protocol + new URL(url).origin);
     }
     if (message.method === "Runtime.exceptionThrown") exceptions.push(message.params.exceptionDetails.text);
+    if (message.method === "Network.responseReceived" && message.params.response.fromServiceWorker) {
+      cacheResponses.add(new URL(message.params.response.url).pathname);
+    }
     if (message.method === "Log.entryAdded" && message.params.entry.source === "security" && message.params.entry.level === "error") {
       contentPolicyViolations.push("browser security error");
     }
@@ -120,6 +172,21 @@ try {
   await page.send("Runtime.enable");
   await page.send("Log.enable");
   await page.send("Page.enable");
+  await page.send("Emulation.setDeviceMetricsOverride", { width: 1366, height: 900, deviceScaleFactor: 1, mobile: false });
+}
+async function installedAppCommand(command, params) {
+  const method = "PWA." + command;
+  try {
+    return await page.send(method, params);
+  } catch (error) {
+    if (!error.message.includes("wasn't found")) throw error;
+    return browser.send(method, params);
+  }
+}
+try {
+  await startServer();
+  await startChrome();
+  await attach((await browser.send("Target.createTarget", { url: "about:blank" })).targetId);
   await page.send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
     const observer = new MutationObserver(() => {
       const status = [...document.querySelectorAll("[role=status]")];
@@ -130,7 +197,6 @@ try {
     });
     observer.observe(document, { childList: true, subtree: true });
   })()` });
-  await page.send("Emulation.setDeviceMetricsOverride", { width: 1366, height: 900, deviceScaleFactor: 1, mobile: false });
   async function evaluate(expression) {
     const response = await page.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
     if (response.exceptionDetails) throw Error(response.exceptionDetails.exception?.description ?? response.exceptionDetails.text);
@@ -147,18 +213,23 @@ try {
     JSON.stringify(label) + ' || el.getAttribute("aria-label") === ' + JSON.stringify(label) + '))';
   async function click(label) {
     const query = match(label);
-    await poll(async () => assert.ok(await evaluate("Boolean(" + query + ")"), label + " button missing"));
-    await evaluate(query + ".click()");
+    await poll(async () => assert.equal(await evaluate(`(() => {
+      const el = ${query};
+      if (!el) return false;
+      el.click();
+      return true;
+    })()`), true, label + " button missing"));
   }
   async function fill(selector, value) {
-    await poll(async () => assert.equal(await evaluate(`document.querySelector(${JSON.stringify(selector)})?.disabled`), false, selector));
-    await evaluate(`(() => {
+    await poll(async () => assert.equal(await evaluate(`(() => {
       const el = document.querySelector(${JSON.stringify(selector)});
+      if (!el || el.disabled) return false;
       const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value").set;
       setter.call(el, ${JSON.stringify(value)});
       el.dispatchEvent(new Event("input", { bubbles: true }));
       el.dispatchEvent(new Event("change", { bubbles: true }));
-    })()`);
+      return true;
+    })()`), true, selector));
   }
   async function key(name, modifiers = 0) {
     const code = name === "Tab" ? 9 : 27;
@@ -196,11 +267,15 @@ try {
     const displayed = await evaluate('[...document.querySelectorAll("p")].find(el => el.innerText.trim() === "Lifetime XP")?.nextElementSibling?.innerText.trim()');
     assert.equal(displayed, "+" + xp);
   }
-  await page.send("Page.navigate", { url: origin });
+  await page.send("Page.navigate", { url: origin + base });
   await see("Welcome to LifeOS");
   await click("Start fresh");
   await see("Capture inbox");
   assert.equal(await evaluate("window.personalPilotSawLoading"), true);
+  await evaluate("navigator.serviceWorker.ready.then(() => true)");
+  await page.send("Page.reload");
+  await see("Capture inbox");
+  await poll(async () => assert.equal(await evaluate("Boolean(navigator.serviceWorker.controller)"), true));
   await click("Planning");
   await click("New Goal");
   await see("New Life Goal");
@@ -281,6 +356,7 @@ try {
   assert.ok(xp > 0, "Task completion awarded History-derived XP");
   await verifyXP(xp);
   await click("Settings");
+  await see("Offline app files are ready.");
   await fill('label:has(input) input:not([type])', "Synthetic backed-up profile");
   await click("Save profile");
   await see("Profile saved on this device.");
@@ -308,7 +384,13 @@ try {
   await click("Inspect backup");
   await see("Could not verify this protected backup");
   assert.deepEqual(await selector(), original);
+  await poll(async () => assert.ok(await evaluate('!document.querySelector("input[type=file]").disabled')));
+  await selectBackup(backupPath);
   await fill('input[autocomplete="off"][type="password"]', password);
+  assert.equal(await evaluate(`(() => {
+    const file = document.querySelector('input[type="file"]');
+    return file.files[0]?.size === ${Buffer.byteLength(protectedText)} && file.form.checkValidity();
+  })()`), true);
   await click("Inspect backup");
   await see("Restored workspace verified");
   assert.deepEqual(await selector(), original);
@@ -344,11 +426,18 @@ try {
   assert.equal((await selector()).active, original.active);
   assert.deepEqual(await inventory(original.active), originalAfterBackup);
   console.log("PASS derived XP, protected download, incorrect password rejection, verified candidate, activation, reload and exact original preservation");
-  for (const width of [390, 768, 1366]) {
+  for (const width of [320, 390, 430, 768, 1024, 1366]) {
     await page.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
+    await page.send("Emulation.setEmulatedMedia", { features: [
+      { name: "prefers-color-scheme", value: "dark" }, { name: "prefers-reduced-motion", value: "reduce" },
+    ] });
+    if (width < 1024) {
+      const navigationButton = match("Open navigation menu");
+      assert.ok(await evaluate(navigationButton + ".getBoundingClientRect().height >= 44"));
+      assert.equal(await evaluate("parseFloat(getComputedStyle(" + navigationButton + ").transitionDuration) < 0.001"), true);
+    }
     if (width < 1024 && await evaluate("Boolean(" + match("Open navigation menu") + ")")) await click("Open navigation menu");
     await click("Settings");
-    await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
     for (const [theme, expected] of [["Light", "light"], ["Dark", "dark"], ["System", "dark"], ["Light", "light"]]) {
       await click(theme);
       await poll(async () => {
@@ -390,24 +479,173 @@ try {
   await see("Retry opening workspace");
   assert.equal(await evaluate('document.querySelector("[role=alert]") !== null'), true);
   await page.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
-  await page.send("Page.reload", { ignoreCache: true });
+  await page.send("Page.reload");
   await see("Capture inbox");
   assert.deepEqual(await inventory(original.active), originalAfterBackup);
   console.log("PASS simulated selector-open failure and recovery without data changes");
+
+  // Browser-managed install, with an isolated test-profile identity.
+  await poll(async () => assert.equal(await evaluate("Boolean(navigator.serviceWorker.controller)"), true));
+  const installability = await page.send("Page.getInstallabilityErrors");
+  assert.deepEqual(installability.installabilityErrors, []);
+  try {
+    await installedAppCommand("install", { manifestId, installUrlOrBundleUrl: manifestId });
+    nativeInstalled = true;
+    await installedAppCommand("getOsAppState", { manifestId });
+  } catch (error) {
+    console.log("Native install unavailable: " + error.message);
+  }
+
+  const runningPid = chrome.pid;
+  await stopServer();
+  assert.equal(server.listening, false);
+  await assert.rejects(fetch(manifestId, { signal: AbortSignal.timeout(1000) }), "Launcher must be offline");
+  await stopChrome();
+  await startChrome();
+  cacheResponses.clear();
+  assert.notEqual(chrome.pid, runningPid);
+  await attach((await browser.send("Target.createTarget", { url: "about:blank" })).targetId);
+  if (nativeInstalled) {
+    await attach((await installedAppCommand("launch", { manifestId })).targetId);
+    await see("Capture inbox");
+    assert.equal(await evaluate('matchMedia("(display-mode: standalone)").matches'), true);
+  } else {
+    await page.send("Page.navigate", { url: manifestId });
+    await see("Capture inbox");
+  }
+  const coldStartMs = await evaluate("Math.round(performance.now())");
+  await page.send("Page.reload");
+  await see("Capture inbox");
+  assert.equal(await evaluate("Boolean(navigator.serviceWorker.controller)"), true);
+  assert.equal((await selector()).active, original.active);
+  assert.deepEqual(await inventory(original.active), originalAfterBackup);
+  const resources = await evaluate(`(async () => {
+    const cache = (await caches.keys()).find(name => name.startsWith("lifeos-personal-shell:"));
+    return (await (await caches.open(cache)).keys()).length;
+  })()`);
+  assert.equal(resources, Object.keys(JSON.parse(assets.get(base + "personal-release.json")).files).length);
+  await verifyXP(xp);
+  await click("Reviews");
+  await see("Reviews");
+  await click("Focus");
+  await see("No active tasks are available");
+  await click("Leave Focus Mode");
+  await click("Planning");
+  await click("New Goal");
+  await fill('input[placeholder="Get into MIT"]', "Synthetic goal created after cold startup");
+  await click("Create Goal");
+  await see("Synthetic goal created after cold startup");
+  for (const route of ["Statistics", "Reviews", "LocalFocusApplication"]) {
+    assert.ok([...cacheResponses].some(path => path.startsWith(base + "assets/" + route + "-")),
+      "Service worker must supply the offline " + route + " chunk");
+  }
+  console.log("PASS " + (nativeInstalled ? "installed standalone" : "browser-tab") +
+    " cold startup with the local server stopped, offline lazy pages, XP and new local planning");
+
+  await startServer();
+  const initial = JSON.parse(assets.get(base + "personal-release.json"));
+  const worker = assets.get(base + "service-worker.js").toString("utf8");
+  const body = worker.slice(worker.indexOf("\n") + 1);
+  const hash = bytes => createHash("sha256").update(bytes).digest("hex");
+  function serveVersion(label, { schema = initial.schema, wrongDigest = false } = {}) {
+    const nextHtml = Buffer.from(html.toString().replace('id="root"', 'id="root" data-pilot-version="' + label + '"'));
+    const next = { ...initial, schema, id: hash(label + initial.id),
+      files: { ...initial.files, "index.html": wrongDigest ? "0".repeat(64) : hash(nextHtml) } };
+    assets.set(base, nextHtml);
+    assets.set(base + "index.html", nextHtml);
+    assets.set(base + "service-worker.js", Buffer.from("const RELEASE = " + JSON.stringify(next) + ";\n" + body));
+    return next.id;
+  }
+  async function requestUpdate() {
+    await evaluate(`(async () => {
+      const reg = await navigator.serviceWorker.getRegistration();
+      window.personalPilotWorkerState = "";
+      reg.addEventListener("updatefound", () => {
+        const worker = reg.installing;
+        if (worker) worker.addEventListener("statechange", () => { window.personalPilotWorkerState = worker.state; });
+      }, { once: true });
+      await reg.update();
+    })()`);
+  }
+  async function verifyRejectedUpdate() {
+    await requestUpdate();
+    await poll(async () => assert.equal(await evaluate("window.personalPilotWorkerState"), "redundant"));
+    assert.equal(await evaluate("navigator.serviceWorker.getRegistration().then(registration => registration.waiting === null)"), true);
+    assert.equal(await evaluate('document.getElementById("root").dataset.pilotVersion ?? ""'), "");
+    assert.ok(await evaluate(`caches.keys().then(keys => keys.some(key => key.endsWith(${JSON.stringify(initial.id)})))`));
+  }
+  serveVersion("bad-digest", { wrongDigest: true });
+  await verifyRejectedUpdate();
+  serveVersion("bad-schema", { schema: initial.schema + 1 });
+  await verifyRejectedUpdate();
+  console.log("PASS invalid and incompatible browser updates left the working shell active");
+
+  const primary = targetId;
+  const second = (await browser.send("Target.createTarget", { url: "about:blank" })).targetId;
+  await attach(second);
+  await page.send("Page.navigate", { url: manifestId });
+  await see("Capture inbox");
+  assert.equal(await evaluate('document.getElementById("root").dataset.pilotVersion ?? ""'), "");
+  await click("Settings");
+  await see("Personal settings");
+  await evaluate(`new Promise((resolve, reject) => {
+    const open = indexedDB.open(${JSON.stringify("lifeos-universal-local-" + original.active)});
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const tx = db.transaction("records", "readwrite");
+      const deadline = Date.now() + 10000;
+      const keepBusy = () => {
+        if (window.personalPilotReleaseWrite || Date.now() > deadline) return;
+        tx.objectStore("records").get(["profiles", "current"]).onsuccess = keepBusy;
+      };
+      tx.oncomplete = () => db.close();
+      keepBusy();
+      resolve();
+    };
+  })`);
+  await fill('label:has(input) input:not([type])', "Synthetic profile saved during update");
+  await click("Save profile");
+  await see("Saving…");
+  const nextId = serveVersion("updated");
+  await requestUpdate();
+  const updateWaiting = "navigator.serviceWorker.getRegistration().then(registration => Boolean(registration.waiting))";
+  await poll(async () => assert.equal(await evaluate(updateWaiting), true));
+  await see("An update is ready");
+  assert.equal(await evaluate('document.getElementById("root").dataset.pilotVersion ?? ""'), "");
+  await evaluate("window.personalPilotReleaseWrite = true");
+  await see("Profile saved on this device.");
+  const latest = await inventory(original.active);
+  await browser.send("Target.closeTarget", { targetId: second });
+  await attach(primary);
+  assert.equal(await evaluate(updateWaiting), true);
+  assert.equal(await evaluate('document.getElementById("root").dataset.pilotVersion ?? ""'), "");
+  await stopChrome();
+  await stopServer();
+  await startChrome();
+  await attach((await browser.send("Target.createTarget", { url: "about:blank" })).targetId);
+  if (nativeInstalled) await attach((await installedAppCommand("launch", { manifestId })).targetId);
+  else await page.send("Page.navigate", { url: manifestId });
+  await see("Capture inbox");
+  assert.equal(await evaluate('document.getElementById("root").dataset.pilotVersion'), "updated");
+  assert.ok(await evaluate(`caches.keys().then(keys => keys.some(key => key.endsWith(${JSON.stringify(nextId)})))`));
+  assert.deepEqual(await inventory(original.active), latest);
+  await verifyXP(xp);
+  const storage = await evaluate("navigator.storage.estimate()");
+  console.log("PASS update waited for both clients and the pending save, then reopened offline with unchanged data");
   assert.deepEqual(outside, []);
   assert.deepEqual(exceptions, []);
   assert.deepEqual(contentPolicyViolations, []);
-  console.log(JSON.stringify({ browser: version.Browser, os: release(), reloadMs, xp, externalRequests: outside.length, exceptions: exceptions.length }));
+  console.log(JSON.stringify({ browser: version.Browser, os: release(), origin: manifestId, nativeInstalled: !!nativeInstalled,
+    reloadMs, coldStartMs, resources, usageBytes: storage.usage, xp, externalRequests: outside.length, exceptions: exceptions.length }));
   console.log("PASS account-free start, canonical page navigation, persistence on reload, and zero external requests");
 } finally {
-  page?.close();
-  if (browser) {
-    await Promise.race([browser.send("Browser.close").catch(() => undefined), delay(1000)]);
-    browser.close();
+  try {
+    if (nativeInstalled && page) await installedAppCommand("uninstall", { manifestId });
+  } finally {
+    await stopChrome();
+    await stopServer();
   }
-  chrome.kill();
-  server.closeAllConnections();
-  await new Promise(resolve => server.close(resolve));
   const resolvedProfile = await realpath(profile);
   assert.equal(resolvedProfile, profile);
   assert.equal(dirname(resolvedProfile), tempRoot);
