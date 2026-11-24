@@ -75,3 +75,34 @@ committed local records. Refresh recomputes that evidence without a model,
 external network access or changes to Tasks, History or XP. The brief does
 not estimate free time, schedule actions or create approval proposals. The
 authenticated ATLAS action and approval paths remain separate.
+
+## Native browser pilot
+
+From this worktree, build the Personal entrypoint and run
+`node scripts/browser/run-personal-pilot.mjs "<absolute path to Chromium>"`.
+The runner serves the built files on loopback, opens a fresh disposable
+Chromium profile and removes that profile after closing the browser. It uses
+synthetic data and reads IndexedDB through read-only transactions for
+verification. Account-free startup, linked goal/month/week/task creation, a
+habit and the ATLAS brief are exercised through the real interface.
+
+Chrome 158.0.8127.88 on Windows 10.0.26300 recorded a confirmed zero-XP
+Focus session and a separate trusted task completion while the loaded app
+was offline. Analytics agreed with the persisted History total of 1,425 XP.
+The protected download rejected the wrong password, and the correct
+password produced a separate candidate before activation. Relaunch
+preserved the selection, canonical records and derived XP. Returning
+preserved the original workspace, including a profile update after export.
+There were zero external page requests, browser security errors or
+uncaught exceptions in the passing run.
+
+At 390, 768 and 1366 pixels the runner checked navigation, Light/Dark/System
+selection, Planning and Settings page overflow, and Goal dialog width.
+Actual Tab, Shift+Tab and Escape input verified containment, cancellation
+and focus return. The storage failure test injects a selector-open error in
+the disposable browser and verifies the error UI and unchanged data after
+reopening. It simulates storage failure. Interruption of a selector write is
+covered separately by deterministic tests. The Chrome pilot uses viewport
+emulation and a loaded app with offline transport. Safari, physical mobile
+devices, offline cold startup and process termination during a write
+remain unverified.
