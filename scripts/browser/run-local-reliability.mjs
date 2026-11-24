@@ -1,31 +1,50 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtemp, readFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { release, tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { build } from "vite";
+import { containsBundleExposure } from "../ci/security-check.mjs";
 
 const executable = process.argv[2];
 if (!executable) throw Error("Pass the absolute path of an installed Chromium browser");
 const result = await build({ configFile: false, publicDir: false, logLevel: "error",
-  build: { write: false, minify: false, lib: { entry: "scripts/browser/local-reliability-page.ts", formats: ["es"] } } });
+  define: { "process.env.NODE_ENV": '"production"' },
+  plugins: [{
+    name: "synthetic-pilot-no-cloud",
+    resolveId(id) {
+      if (id.endsWith("/createLifeOSPowerSyncDatabase")) return "\0pilot-no-cloud";
+      if (/^@(?:powersync|supabase)\//.test(id)) throw Error("Live SDK is not allowed in the pilot");
+    },
+    load(id) {
+      if (id === "\0pilot-no-cloud") return 'export function createLifeOSPowerSyncDatabase(){throw Error("Pilot requires explicit local repositories")}';
+    },
+  }],
+  build: { write: false, minify: false, rolldownOptions: { output: { codeSplitting: false } },
+    lib: { entry: "scripts/browser/local-reliability-page.ts", formats: ["es"] } } });
 const artifacts = (Array.isArray(result) ? result : [result]).flatMap(build => build.output);
-assert.equal(artifacts.length, 1);
-assert.equal(artifacts[0].type, "chunk");
-const asset = artifacts[0].code;
+const entry = artifacts.find(asset => asset.type === "chunk" && asset.isEntry);
+assert.ok(entry);
+const assets = new Map(artifacts.map(asset => ["/" + asset.fileName, asset]));
+assert.ok(artifacts.every(asset => /^(?:assets\/)?[-a-zA-Z0-9_]+\.(?:js|css)$/.test(asset.fileName)),
+  artifacts.map(asset => asset.fileName).join(", "));
+assert.ok(artifacts.every(asset => !containsBundleExposure(asset.type === "chunk" ? asset.code : String(asset.source))));
 const profile = await mkdtemp(join(tmpdir(), "lifeos-synthetic-browser-"));
+const downloads = join(profile, "pilot-downloads");
+await mkdir(downloads);
 const paths = [];
 const server = createServer((request, response) => {
   paths.push(request.url);
   response.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'self'; connect-src 'none'");
-  if (request.url === "/pilot.js") {
-    response.setHeader("Content-Type", "text/javascript");
-    response.end(asset);
+  const asset = assets.get(request.url);
+  if (asset) {
+    response.setHeader("Content-Type", asset.fileName.endsWith(".css") ? "text/css" : "text/javascript");
+    response.end(asset.type === "chunk" ? asset.code : asset.source);
   } else if (request.url === "/") {
     response.setHeader("Content-Type", "text/html");
-    response.end('<!doctype html><title>LifeOS local reliability pilot</title><script type="module" src="/pilot.js"></script>');
+    response.end('<!doctype html><title>LifeOS local reliability pilot</title><script type="module" src="/' + entry.fileName + '"></script>');
   } else {
     response.writeHead(404).end();
   }
@@ -100,6 +119,7 @@ try {
   const get = async path => (await fetch(endpoint + path)).json();
   const version = await get("/json/version");
   browser = await connect(version.webSocketDebuggerUrl);
+  await browser.send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: downloads });
   console.log(JSON.stringify({ browser: version.Browser, os: process.platform + " " + release(), origin, profile: "new temporary Chromium profile" }));
 
   async function tab() {
@@ -126,7 +146,14 @@ try {
       return response.result.value;
     }
     await poll(async () => assert.equal(await evaluate("typeof pilot"), "object", errors.join("\n") || String(paths)));
-    return { evaluate, async offline() {
+    return { evaluate, async file(path) {
+      const { root } = await client.send("DOM.getDocument");
+      const { nodeId } = await client.send("DOM.querySelector", { nodeId: root.nodeId, selector: "#backup-file" });
+      assert.ok(nodeId);
+      await client.send("DOM.setFileInputFiles", { files: [path], nodeId });
+    }, async freeze(state) {
+      await client.send("Page.setWebLifecycleState", { state });
+    }, async offline() {
       await client.send("Network.enable");
       await client.send("Network.emulateNetworkConditions", {
         offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0,
@@ -182,7 +209,61 @@ try {
   assert.ok(state.xp > 0);
   assert.deepEqual(await competitor.evaluate("pilot.isolation()"), { tasks: 0, history: 0, receipts: 0 });
   console.log("PASS offline competing Task/Habit commands, single History event per completion, History-derived XP and workspace isolation");
-  assert.ok(paths.every(path => ["/", "/pilot.js", "/favicon.ico"].includes(path)));
+
+  assert.deepEqual(await competitor.evaluate("pilot.parent()"), {
+    first: "saved", repeat: "recovered", linked: true, standalone: false, events: 1,
+  });
+  console.log("PASS offline explicit Goal execution, preserved standalone Task and exact duplicate receipt");
+
+  const focus = await tab();
+  await focus.offline();
+  await focus.evaluate("pilot.mountFocus()");
+  const button = label => '[...document.querySelectorAll("button")].find(button => button.textContent.trim() === ' + JSON.stringify(label) + ')';
+  const click = async label => {
+    await poll(async () => assert.equal(await focus.evaluate('Boolean(' + button(label) + ' && !' + button(label) + '.disabled)'), true));
+    await focus.evaluate(button(label) + '.click()');
+  };
+  await poll(async () => assert.equal(await focus.evaluate("Boolean(document.querySelector('#focus-task option[value=\"9\"]'))"), true));
+  await focus.evaluate("const taskSelect = document.querySelector('#focus-task'); taskSelect.value = '9'; taskSelect.dispatchEvent(new Event('change', { bubbles: true }))");
+  await click("Start Focus");
+  await poll(async () => assert.equal(await focus.evaluate("Boolean(" + button("Pause") + ")"), true));
+  await focus.freeze("frozen");
+  await delay(2_100);
+  await focus.freeze("active");
+  await delay(1_200);
+  await click("End Session");
+  await poll(async () => assert.equal(await focus.evaluate("document.querySelector('dialog').textContent.includes('could not be measured')"), true));
+  await focus.evaluate("const duration = document.querySelector('#local-focus-duration'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(duration, '1'); duration.dispatchEvent(new Event('input', { bubbles: true }))");
+  await click("Save confirmed duration");
+  await poll(async () => assert.equal(await focus.evaluate("document.body.textContent.includes('Focus session saved.')"), true));
+  console.log("PASS real offline Focus controls, Chromium freeze/resume warning and explicit duration confirmation");
+
+  const source = await focus.evaluate("pilot.inspectArchive()");
+  await focus.evaluate("document.querySelector('#backup-download').click()");
+  const downloaded = join(downloads, "lifeos-synthetic.json");
+  const file = await poll(async () => JSON.parse(await readFile(downloaded, "utf8")));
+  assert.deepEqual(file.data, source);
+  const invalidPath = join(downloads, "invalid-synthetic.json");
+  await writeFile(invalidPath, JSON.stringify({ ...file, digest: "0".repeat(64) }));
+  await focus.file(invalidPath);
+  await poll(async () => assert.equal(await focus.evaluate("pilot.restoreResult()"), "rejected"));
+  await focus.file(downloaded);
+  const restored = await poll(async () => {
+    const value = await focus.evaluate("pilot.restoreResult()");
+    assert.equal(value?.identity?.kind, "local");
+    return value;
+  });
+  assert.notEqual(restored.identity.workspaceId, file.workspaceId);
+  assert.equal(restored.inventory["parent-execution-receipts"], 0);
+  await focus.close();
+  const afterRestore = await tab();
+  const candidate = await afterRestore.evaluate("pilot.inspectCandidate(" + JSON.stringify(restored.identity.workspaceId) + ")");
+  const originalXP = file.data["execution-history"].reduce((sum, row) => sum + row.value.record.xpAwarded, 0);
+  assert.deepEqual(candidate, { taskIds: [4, 7, 9], completedGoals: 1, focusCount: 2, xp: originalXP,
+    completions: 1, sourceReceiptTrust: 0 });
+  assert.deepEqual(await afterRestore.evaluate("pilot.inspectArchive()"), source);
+  console.log("PASS native download, invalid file rejection, restored candidate reopening and exact source preservation");
+  assert.ok(paths.every(path => path === "/" || path === "/favicon.ico" || assets.has(path)));
   console.log("PASS loopback-only harness with CSP connect-src none");
 } finally {
   for (const client of tabs) client.close();
