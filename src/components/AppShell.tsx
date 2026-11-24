@@ -1,4 +1,4 @@
-import type { ReactNode, RefObject } from "react";
+import { useEffect, useState, type ReactNode, type RefObject } from "react";
 import { FaBars } from "react-icons/fa6";
 import Sidebar from "./Sidebar";
 
@@ -11,6 +11,8 @@ interface AppShellProps {
  notificationCenter?: ReactNode;
  floatingControls?: ReactNode;
  personalNavigation?: boolean;
+ personalProfile?: { name: string; occupation: string };
+ onOpenCommands?: () => void;
  children: ReactNode;
 }
 
@@ -29,12 +31,24 @@ const PAGE_TITLES: Record<string, string> = {
 
 
 // Production shell extracted with its original markup and responsive classes.
-export default function AppShell({ currentPage, setCurrentPage, navigationOpen, setNavigationOpen, mainContentRef, notificationCenter, floatingControls, children, personalNavigation }: AppShellProps) {
+export default function AppShell({ currentPage, setCurrentPage, navigationOpen, setNavigationOpen, mainContentRef, notificationCenter, floatingControls, children, personalNavigation, personalProfile, onOpenCommands }: AppShellProps) {
+ const [mobile, setMobile] = useState(() => Boolean(personalNavigation && window.matchMedia?.("(max-width: 1023px)").matches));
+ useEffect(() => {
+   if (!personalNavigation || typeof window.matchMedia !== "function") return;
+   const viewport = window.matchMedia("(max-width: 1023px)");
+   const update = () => setMobile(viewport.matches);
+   update();
+   viewport.addEventListener("change", update);
+   return () => viewport.removeEventListener("change", update);
+ }, [personalNavigation]);
+ const drawerActive = Boolean(personalNavigation && mobile && navigationOpen);
  return (
       <div data-personal-shell={personalNavigation || undefined} className="flex h-dvh min-h-0 overflow-hidden bg-lifeos-app text-lifeos-text">
 
       <Sidebar
         personalNavigation={personalNavigation}
+        personalProfile={personalProfile}
+        onOpenCommands={onOpenCommands}
         currentPage={
           currentPage
         }
@@ -51,7 +65,7 @@ export default function AppShell({ currentPage, setCurrentPage, navigationOpen, 
         }
       />
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div inert={drawerActive || undefined} className="flex min-w-0 flex-1 flex-col">
 
       <header className="relative z-30 flex shrink-0 items-center justify-between border-b border-lifeos-divider bg-lifeos-surface px-4 py-3 lg:hidden">
 
@@ -120,7 +134,7 @@ export default function AppShell({ currentPage, setCurrentPage, navigationOpen, 
 
       </div>
 
-      {floatingControls}
+      {personalNavigation ? <div inert={drawerActive || undefined}>{floatingControls}</div> : floatingControls}
       </div>
  );
 }

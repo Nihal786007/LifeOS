@@ -5,6 +5,7 @@ import {
 } from "react";
 
 import AtlasReport from "../components/statistics/AtlasReport";
+import Button from "../components/ui/Button";
 
 import StatisticsPieChart from "../components/StatisticsPieChart";
 
@@ -109,7 +110,7 @@ function formatMonthDay(
 // Page
 // ==========================================
 
-export default function Statistics() {
+export default function Statistics({ onEmptyTasks }: { onEmptyTasks?: () => void } = {}) {
   // ========================================
   // Canonical Planning State
   // ========================================
@@ -852,6 +853,18 @@ export default function Statistics() {
   // ========================================
   // UI
   // ========================================
+
+  if (onEmptyTasks && executionRecords.length === 0) return <div className="mx-auto max-w-4xl space-y-4">
+    <header className="lifeos-page-header">
+      <h1 className="lifeos-page-title">Analytics</h1>
+      <p className="lifeos-page-description">See where your time and effort go as you build a history of completed work.</p>
+    </header>
+    <Card>
+      <h2 className="text-lg font-bold">Start with one task</h2>
+      <p className="mt-2 text-sm text-lifeos-text-secondary">Complete a task, track a habit or finish a Focus session to see your progress here.</p>
+      <Button className="mt-4" onClick={onEmptyTasks}>Open Tasks</Button>
+    </Card>
+  </div>;
 
   return (
     <div className="space-y-12">

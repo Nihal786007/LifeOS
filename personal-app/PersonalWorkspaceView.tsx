@@ -8,10 +8,12 @@ import { PersonalInstallationPanel } from "./pwa/PersonalInstallationPanel";
 export function PersonalWorkspaceView({ registry, workspace, selected, controls }: PersonalWorkspaceViewProps) {
   return <CanonicalProviders identity={workspace.database.identity} services={workspace.services}>
     <PersonalApplication workspace={workspace} recovery={<>
-      <PersonalInstallationPanel />
-      <PersonalBackup workspace={workspace}>
-        <PersonalRestore registry={registry} selection={selected.selection} controls={controls} />
-      </PersonalBackup>
+      <div id="personal-recovery">
+        <PersonalBackup workspace={workspace}>
+          <PersonalRestore registry={registry} selection={selected.selection} controls={controls} />
+        </PersonalBackup>
+      </div>
+      <div id="personal-installation"><PersonalInstallationPanel /></div>
     </>} />
   </CanonicalProviders>;
 }

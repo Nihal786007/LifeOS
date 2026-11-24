@@ -1,265 +1,66 @@
-import {
-  useEffect,
-  useState,
-} from "react";
-
-import {
-  FaBolt,
-} from "react-icons/fa";
+import { useRef, useState } from "react";
 
 import Button from "../ui/Button";
-import Card from "../ui/Card";
-
-// ==========================================
-// Types
-// ==========================================
+import Modal from "../ui/Modal";
 
 interface CaptureModalProps {
   open: boolean;
-
   onClose: () => void;
-
-  onCapture: (
-    text: string
-  ) => Promise<void>;
+  onCapture: (text: string) => Promise<void>;
 }
 
-// ==========================================
-// Component
-// ==========================================
-
-export default function CaptureModal({
-  open,
-  onClose,
-  onCapture,
-}: CaptureModalProps) {
-  const [
-    text,
-    setText,
-  ] = useState("");
-
+export default function CaptureModal({ open, onClose, onCapture }: CaptureModalProps) {
+  const [text, setText] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        setText("");
-        onClose();
-      }
-    }
-
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [open, onClose]);
-
-  if (!open) {
-    return null;
-  }
-
-  // ==========================================
-  // Reset
-  // ==========================================
+  const [error, setError] = useState(false);
+  const pending = useRef(false);
 
   function resetAndClose() {
     setText("");
-    setError(null);
-
+    setError(false);
     onClose();
   }
 
-  // ==========================================
-  // Standard Capture
-  // ==========================================
+  function cancel() {
+    if (!pending.current) resetAndClose();
+  }
 
   async function handleCapture() {
-    const trimmedText =
-      text.trim();
+    const trimmed = text.trim();
+    if (!trimmed || pending.current) return;
 
-    if (!trimmedText) {
-      return;
-    }
-
+    pending.current = true;
     setSubmitting(true);
-    setError(null);
-
+    setError(false);
     try {
-      await onCapture(trimmedText);
+      await onCapture(trimmed);
       resetAndClose();
-    } catch (captureError) {
-      setError(
-        captureError instanceof Error
-          ? captureError.message
-          : "Quick Capture could not be saved."
-      );
+    } catch {
+      setError(true);
     } finally {
+      pending.current = false;
       setSubmitting(false);
     }
   }
 
-  // ==========================================
-  // UI
-  // ==========================================
-
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="quick-capture-title"
-      className="
-        fixed
-        inset-0
-        z-50
-        flex
-        items-center
-        justify-center
-        bg-lifeos-overlay
-        p-4
-        backdrop-blur-sm
-      "
-    >
-      <Card
-        className="
-          flex
-          max-h-[calc(100dvh-2rem)]
-          w-full
-          max-w-2xl
-          flex-col
-          border
-          border-lifeos-border
-          bg-lifeos-surface
-        "
-      >
-        {/* ======================================
-            Header
-        ====================================== */}
-
-        <div
-          className="
-            border-b
-            border-lifeos-border
-            p-6
-          "
-        >
-          <div
-            className="
-              flex
-              items-center
-              gap-3
-            "
-          >
-            <div
-              className="
-                rounded-xl
-                bg-lifeos-accent/15
-                p-3
-                text-lifeos-accent
-              "
-            >
-              <FaBolt />
-            </div>
-
-            <div>
-              <h2
-                id="quick-capture-title"
-                className="
-                  text-2xl
-                  font-bold
-                "
-              >
-                Quick Capture
-              </h2>
-
-              <p
-                className="
-                  mt-1
-                  text-sm
-                  text-lifeos-text-secondary
-                "
-              >
-                Save a thought, note, or idea to your LifeOS inbox.
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* ======================================
-            Scrollable Content
-        ====================================== */}
-
-        <div
-          className="
-            flex-1
-            overflow-y-auto
-            p-6
-          "
-        >
-          <textarea
-            autoFocus
-            rows={
-              7
-            }
-            value={
-              text
-            }
-            onChange={(
-              event
-            ) =>
-              setText(
-                event.target.value
-              )
-            }
-            placeholder="What's on your mind?"
-            className="lifeos-field w-full resize-none p-4"
-          />
-
-          {error && (
-            <p
-              role="alert"
-              className="mt-3 rounded-xl border border-lifeos-danger/30 bg-lifeos-danger/10 px-4 py-3 text-sm text-lifeos-danger"
-            >
-              Capture is still visible for this session, but local persistence
-              failed: {error}
-            </p>
-          )}
-        </div>
-
-        {/* ======================================
-            Footer
-        ====================================== */}
-
-        <div
-          className="
-            flex
-            justify-end
-            gap-4
-            border-t
-            border-lifeos-border
-            p-6
-          "
-        >
-          <Button
-            variant="secondary"
-            onClick={
-              resetAndClose
-            }
-            disabled={submitting}
-          >
-            Cancel
-          </Button>
-
-          <Button
-            onClick={
-              handleCapture
-            }
-            disabled={submitting || text.trim().length === 0}
-          >
-            {submitting ? "Saving…" : "Capture"}
-          </Button>
-        </div>
-      </Card>
-    </div>
+    <Modal open={open} title="Quick Capture" onClose={cancel}
+      description="Save a thought, note or idea to your LifeOS inbox."
+      footer={<>
+        <Button type="button" variant="secondary" onClick={cancel} disabled={submitting}>Cancel</Button>
+        <Button type="submit" form="quick-capture-form" disabled={submitting || !text.trim()}>
+          {submitting ? "Saving…" : "Capture"}
+        </Button>
+      </>}>
+      <form id="quick-capture-form" onSubmit={event => { event.preventDefault(); void handleCapture(); }}>
+        <label className="block text-sm font-semibold" htmlFor="quick-capture-text">Thought or note</label>
+        <textarea id="quick-capture-text" rows={5} value={text} readOnly={submitting}
+          onChange={event => setText(event.target.value)} placeholder="What's on your mind?"
+          className="lifeos-field mt-2 w-full resize-y" />
+        {error && <p role="alert" className="mt-3 text-sm text-lifeos-danger">
+          LifeOS couldn’t confirm this capture was saved. Check the inbox before trying again.
+        </p>}
+      </form>
+    </Modal>
   );
 }

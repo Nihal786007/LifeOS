@@ -21,11 +21,11 @@ export function PersonalMorningBrief({ orchestrator, navigate }: {
     <header className="lifeos-page-header flex flex-wrap items-start justify-between gap-4">
       <div>
         <h1 className="lifeos-page-title">ATLAS morning brief</h1>
-        <p className="lifeos-page-description">A suggested order based on the tasks, goals and habits recorded in this workspace.</p>
+        <p className="lifeos-page-description">See what to work on first, which habits are due and why each item is here. Refreshing only rereads your workspace.</p>
       </div>
       <Button variant="secondary" onClick={refresh}>Refresh brief</Button>
     </header>
-    {!plan ? <p role="status">The brief is unavailable for this snapshot. Try refreshing it.</p> : <>
+    {!plan ? <p role="status">ATLAS couldn’t build your brief. Try refreshing it.</p> : <>
       <Card>
         <h2 className="text-xl font-bold">What matters today</h2>
         <p className="mt-2 text-lifeos-text-secondary">{plan.nextStep}</p>
@@ -45,7 +45,7 @@ export function PersonalMorningBrief({ orchestrator, navigate }: {
               </ul>
             </details>
           </li>)}
-        </ol> : <p className="mt-3 text-lifeos-muted">No incomplete tasks to rank.</p>}
+        </ol> : <p className="mt-3 text-lifeos-muted">Add a goal or an open task so ATLAS can help you decide what to work on.</p>}
         <div className="mt-4 flex flex-wrap gap-2">
           <Button onClick={() => navigate("tasks")}>Open Tasks</Button>
           <Button variant="secondary" onClick={() => navigate("planning")}>Open Planning</Button>

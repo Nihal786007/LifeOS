@@ -13,9 +13,10 @@ interface Props {
   initialTaskId?: number;
   onContinue(): void;
   onExit(): void;
+  onOpenTasks?(): void;
 }
 
-function LocalFocusScreen({ focus, orchestrator, initialTaskId, onContinue, onExit }: Props) {
+function LocalFocusScreen({ focus, orchestrator, initialTaskId, onContinue, onExit, onOpenTasks }: Props) {
   const workspace = useWorkspace();
   const { tasks } = useTasks();
   const [snapshot, setSnapshot] = useState<LocalFocusSnapshot | null>(null);
@@ -145,7 +146,7 @@ function LocalFocusScreen({ focus, orchestrator, initialTaskId, onContinue, onEx
     });
   }
 
-  return <FocusMode orchestrator={orchestrator} initialTaskId={initialTaskId} onContinue={onContinue} onExit={onExit} historyView={FocusHistoryView}
+  return <FocusMode orchestrator={orchestrator} initialTaskId={initialTaskId} onContinue={onContinue} onExit={onExit} onOpenTasks={onOpenTasks} historyView={FocusHistoryView}
     controller={{
       phase, session: snapshot?.session ?? null, task: tasks.find(task => task.id === snapshot?.session.taskId) ?? null,
       elapsedMs, error, outcome, start, pause: () => void change("pause"), resume: () => void change("resume"),

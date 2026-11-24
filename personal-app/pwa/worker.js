@@ -33,6 +33,7 @@ async function requireCompatibleSchema() {
   const databases = await indexedDB.databases();
   for (const { name, version } of databases) {
     if ((name === "lifeos-personal-selection-v1" && version !== 1) ||
+        (name === "lifeos-personal-appearance-v1" && version !== 1) ||
         (name?.startsWith("lifeos-universal-local-") && version !== RELEASE.schema)) {
       throw Error("LifeOS updates require a compatible workspace schema.");
     }
@@ -107,6 +108,6 @@ self.addEventListener("message", event => {
       typeof event.source.url !== "string" || !event.source.url.startsWith(app.href)) return;
   event.waitUntil((async () => {
     const ready = (await caches.has(cacheName)) && await complete(await caches.open(cacheName));
-    port.postMessage({ ready, id: RELEASE.id });
+    port.postMessage({ ready, id: RELEASE.id, version: RELEASE.version });
   })().catch(() => port.postMessage({ ready: false })));
 });

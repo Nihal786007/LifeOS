@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { mkdir, mkdtemp, readFile, readdir, realpath, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { release, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -10,6 +10,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { containsBundleExposure } from "../ci/security-check.mjs";
 
 const executable = process.argv[2];
+const screenshots = process.argv[3];
 if (!executable) throw Error("Pass the absolute path of an installed Chromium browser");
 const tempRoot = await realpath(tmpdir());
 const profile = await mkdtemp(join(tempRoot, "lifeos-personal-pilot-"));
@@ -134,11 +135,11 @@ async function stopChrome() {
     browser = undefined;
   }
   if (exited) {
-    const clean = await Promise.race([exited.then(() => true), delay(4000).then(() => false)]);
+    const clean = await Promise.race([exited.then(() => true), delay(20000).then(() => false)]);
     if (!clean) {
       chrome.kill();
       await exited;
-      throw Error("Chrome did not close normally.");
+      throw Error("Chromium did not close normally.");
     }
   }
 }
@@ -220,6 +221,45 @@ try {
       return true;
     })()`), true, label + " button missing"));
   }
+  async function viewport(width, height = 900) {
+    await page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+  }
+  async function screenshot(name) {
+    if (!screenshots) return;
+    await mkdir(screenshots, { recursive: true });
+    await evaluate(`(() => {
+      const sidebar = document.querySelector("aside[aria-label='Primary navigation']");
+      const profile = sidebar?.querySelector("div.border-t h3");
+      if (profile && !sidebar.hasAttribute("data-aurora-sidebar")) profile.textContent = "Synthetic preview";
+    })()`);
+    await delay(340);
+    await evaluate("document.fonts.ready.then(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))))");
+    const capture = await page.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
+    await writeFile(join(screenshots, name + ".png"), Buffer.from(capture.data, "base64"));
+  }
+  async function captureOverview() {
+    if (!screenshots) return;
+    for (const [route, evidence] of [["Dashboard", "Capture inbox"], ["Planning", "Synthetic research portfolio"],
+      ["Tasks", "Tasks"], ["Habits", "Synthetic reading"], ["ATLAS brief", "ATLAS morning brief"],
+      ["Analytics", "Analytics"], ["Reviews", "Reviews"],
+      ["Settings", "Personal settings"], ["Focus", "Start Focus"]]) {
+      await click(route);
+      await poll(async () => assert.ok(await evaluate(`document.querySelector("main")?.innerText.includes(${JSON.stringify(evidence)})`), route));
+      await screenshot(route.toLowerCase().replaceAll(" ", "-"));
+      if (route === "Settings") {
+        await evaluate('document.getElementById("personal-appearance").scrollIntoView({ block: "start" })');
+        await screenshot("appearance-studio");
+      }
+    }
+    await click("Leave Focus Mode");
+    await viewport(768);
+    await screenshot("tablet-today");
+    await viewport(390, 844);
+    await click("Open navigation menu");
+    await screenshot("mobile-navigation");
+    await click("ATLAS brief");
+    await viewport(1366);
+  }
   async function fill(selector, value) {
     await poll(async () => assert.equal(await evaluate(`(() => {
       const el = document.querySelector(${JSON.stringify(selector)});
@@ -255,11 +295,180 @@ try {
   }`;
   const selector = () => evaluate(`(${readRows})("lifeos-personal-selection-v1", "selection", "current")`);
   const inventory = id => evaluate(`(${readRows})(${JSON.stringify("lifeos-universal-local-" + id)}, "records")`);
-  async function selectBackup(path) {
+  async function selectFile(path, selector) {
     const { root } = await page.send("DOM.getDocument");
-    const { nodeId } = await page.send("DOM.querySelector", { nodeId: root.nodeId, selector: 'input[type="file"]' });
+    const { nodeId } = await page.send("DOM.querySelector", { nodeId: root.nodeId, selector });
     assert.ok(nodeId);
     await page.send("DOM.setFileInputFiles", { nodeId, files: [path] });
+  }
+  const selectBackup = path => selectFile(path, 'input[type="file"][accept*=".lifeos"]');
+  const seeRunningFocus = () => poll(async () => assert.ok(await evaluate(
+    '[...document.querySelectorAll("main p")].some(el => el.getClientRects().length && el.textContent === "Focused now")'), "running Focus session"));
+  const savedAppearance = () => evaluate(`(${readRows})("lifeos-personal-appearance-v1", "preferences", "current").then(async result => {
+    if (!result) return;
+    const { dark, light, accent, opacity, sidebarOpacity } = result.settings;
+    const digest = dark.photo && await crypto.subtle.digest("SHA-256", await dark.photo.arrayBuffer());
+    return { revision: result.revision, scene: dark.scene, light: light.scene, accent, opacity, sidebarOpacity,
+      scale: dark.scale, x: dark.x, blur: dark.blur, brightness: dark.brightness,
+      photoBytes: dark.photo?.size, photoDigest: digest && Array.from(new Uint8Array(digest)) };
+  })`);
+  const verifyWallpaperLayer = () => poll(async () => assert.ok(await evaluate(`(() => {
+    const layer = document.querySelector(".aurora-wallpaper");
+    return layer?.getAttribute("aria-hidden") === "true" && getComputedStyle(layer).position === "fixed" &&
+      getComputedStyle(layer).pointerEvents === "none" && layer.nextElementSibling?.contains(document.querySelector("main")) &&
+      layer.querySelector("img")?.naturalWidth === 1400;
+  })()`), "decoded wallpaper behind the current page"));
+  async function appearancePilot() {
+    if (!await evaluate('Boolean(document.querySelector(".aurora-root"))')) return;
+    async function center(label) {
+      const selector = match(label);
+      return await poll(async () => {
+        const point = await evaluate(`(() => {
+          const item = ${selector};
+          const box = item?.getBoundingClientRect();
+          return box && { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) };
+        })()`);
+        assert.ok(point, label);
+        return point;
+      });
+    }
+    const trigger = await center("Command palette");
+    await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...trigger });
+    assert.ok(await evaluate('document.querySelector(".aurora-command-trigger").matches(":hover")'));
+    await page.send("Input.dispatchMouseEvent", { type: "mousePressed", ...trigger, button: "left", buttons: 1, clickCount: 1 });
+    assert.ok(await evaluate('document.querySelector(".aurora-command-trigger").matches(":active")'));
+    await page.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...trigger, button: "left", clickCount: 1 });
+    await see("Command palette");
+    await key("Escape");
+    await poll(async () => assert.equal(await evaluate('document.activeElement?.getAttribute("aria-label")'), "Command palette"));
+    await viewport(390, 844);
+    await page.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+    const menu = await center("Open navigation menu");
+    await page.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [menu] });
+    await page.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await poll(async () => assert.equal(await evaluate('document.activeElement?.hasAttribute("data-drawer-close")'), true));
+    await evaluate(match("Open Quick Capture") + ".focus()");
+    assert.ok(await evaluate('document.activeElement?.hasAttribute("data-drawer-close")'));
+    await key("Tab", 8);
+    assert.ok(await evaluate('Boolean(document.activeElement?.closest("[data-aurora-sidebar]"))'));
+    await key("Escape");
+    await poll(async () => assert.equal(await evaluate('document.activeElement?.getAttribute("aria-label")'), "Open navigation menu"));
+    await page.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+    await viewport(1366);
+    await click("Collapse sidebar");
+    assert.ok(await evaluate('document.querySelector("[data-collapsed]").getBoundingClientRect().width <= 81'));
+    await click("Expand sidebar");
+    await page.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "k", code: "KeyK", windowsVirtualKeyCode: 75, modifiers: 2 });
+    await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "k", code: "KeyK", windowsVirtualKeyCode: 75, modifiers: 2 });
+    await see("Command palette");
+    await fill('dialog input[aria-controls="personal-commands"]', "wallpaper");
+    await click("Open Appearance Studio");
+    await see("Appearance Studio");
+    assert.equal(await evaluate('document.activeElement.id'), "personal-appearance");
+    await click("Dark");
+    await click("Dusk");
+    await screenshot("dark-dusk");
+    await click("Light");
+    await click("Paper");
+    await screenshot("light-paper");
+    await click("Dark");
+    await click("Violet");
+    const interfaceState = () => evaluate(`(() => {
+      const root = document.querySelector(".aurora-root");
+      const colors = getComputedStyle(root);
+      return { theme: document.documentElement.dataset.theme, colors: ["accent", "app", "text", "surface", "focus"]
+        .map(token => colors.getPropertyValue("--lifeos-" + token)), density: root.dataset.density,
+        motion: root.dataset.motion, main: document.querySelector("main").clientWidth,
+        sidebar: document.querySelector("[data-aurora-sidebar]").clientWidth };
+    })()`);
+    const unchangedInterface = await interfaceState();
+    for (const variant of ["bright", "dark", "busy", "minimal"]) {
+      const pixels = await evaluate(`(() => {
+        const canvas = document.createElement("canvas"); canvas.width = 1400; canvas.height = 900;
+        const ctx = canvas.getContext("2d");
+        const variant = ${JSON.stringify(variant)};
+        ctx.fillStyle = { bright: "#fdf5c8", dark: "#070b21", busy: "#402857", minimal: "#b3c6cd" }[variant];
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        if (variant === "busy") {
+          for (let y = 0; y < 900; y += 24) for (let x = 0; x < 1400; x += 24) {
+            ctx.fillStyle = "hsl(" + ((x * 41 + y * 19) % 360) + " 90% " + ((x + y) % 48 === 0 ? 85 : 12) + "%)";
+            ctx.fillRect(x, y, 24, 24);
+          }
+        } else if (variant === "minimal") {
+          ctx.fillStyle = "#839f9b"; ctx.fillRect(0, 540, 1400, 360);
+        }
+        return canvas.toDataURL("image/png").split(",")[1];
+      })()`);
+      const image = join(profile, "wallpaper-" + variant + ".png");
+      await writeFile(image, Buffer.from(pixels, "base64"));
+      await selectFile(image, 'input[type="file"][accept^="image/"]');
+      await verifyWallpaperLayer();
+      assert.deepEqual(await interfaceState(), unchangedInterface);
+      await screenshot("wallpaper-" + variant);
+      await click("Discard preview");
+      assert.equal(await evaluate('Boolean(document.querySelector(".aurora-wallpaper img"))'), false);
+      await click("Violet");
+    }
+    await click("Light");
+    await click("Paper");
+    await click("Dark");
+    const sample = await evaluate(`(() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 1400; canvas.height = 900;
+      const p = canvas.getContext("2d");
+      const sky = p.createLinearGradient(0, 0, 850, 900);
+      sky.addColorStop(0, "#fff"); sky.addColorStop(.44, "#c78a72"); sky.addColorStop(1, "#1e2947");
+      p.fillStyle = sky; p.fillRect(0, 0, 1400, 900);
+      p.fillStyle = "#070f27"; p.beginPath(); p.moveTo(0, 780); p.lineTo(570, 420);
+      p.lineTo(720, 720); p.lineTo(1110, 370); p.lineTo(1400, 730); p.lineTo(1400, 900); p.lineTo(0, 900); p.fill();
+      return canvas.toDataURL("image/png").split(",")[1];
+    })()`);
+    const photoPath = join(profile, "synthetic-landscape.png");
+    await writeFile(photoPath, Buffer.from(sample, "base64"));
+    await selectFile(photoPath, 'input[type="file"][accept^="image/"]');
+    await verifyWallpaperLayer();
+    assert.deepEqual(await interfaceState(), unchangedInterface);
+    await evaluate('document.querySelector(".aurora-studio details").open = true');
+    await evaluate('[...document.querySelectorAll(".aurora-studio label")].find(el => el.innerText.includes("Glass surfaces")).querySelector("input").click()');
+    await screenshot("custom-glass");
+    await click("High readability");
+    await screenshot("high-readability");
+    await fill('input[aria-label="Dim wallpaper"]', "14");
+    await fill('input[aria-label="Wallpaper zoom"]', "125");
+    await fill('input[aria-label="Horizontal position"]', "31");
+    await fill('input[aria-label="Blur"]', "2");
+    await fill('input[aria-label="Brightness"]', "85");
+    const sidebar = 'document.querySelector("[data-aurora-sidebar]")';
+    const opaque = await evaluate(`getComputedStyle(${sidebar}).backgroundColor`);
+    await fill('input[aria-label="Sidebar opacity"]', "91");
+    await fill('input[aria-label="Card opacity"]', "96");
+    await poll(async () => assert.notEqual(await evaluate(`getComputedStyle(${sidebar}).backgroundColor`), opaque));
+    assert.equal(await evaluate('document.querySelector(".aurora-wallpaper img").style.transform'), "scale(1.25)");
+    assert.deepEqual(await interfaceState(), unchangedInterface);
+    await click("Save appearance");
+    await see("Appearance saved on this browser.");
+    const saved = await savedAppearance();
+    assert.equal(saved.scene, "photo");
+    assert.equal(saved.light, "paper");
+    assert.equal(saved.accent, "violet");
+    assert.deepEqual([saved.scale, saved.x, saved.blur, saved.brightness, saved.opacity, saved.sidebarOpacity], [125, 31, 2, 85, 96, 91]);
+    assert.ok(saved.photoBytes > 0 && saved.photoBytes <= 3 * 1024 * 1024);
+    await click("Check for update");
+    await see("This installation is up to date.");
+    for (const button of ["Remove wallpaper", "Reset wallpaper"]) {
+      await click(button);
+      await poll(async () => assert.equal(await evaluate('Boolean(document.querySelector(".aurora-wallpaper img"))'), false));
+      assert.deepEqual(await interfaceState(), unchangedInterface);
+      assert.deepEqual(await savedAppearance(), saved);
+      await click("Discard preview");
+      await verifyWallpaperLayer();
+    }
+    await page.send("Page.reload");
+    await see("Capture inbox");
+    assert.deepEqual(await savedAppearance(), saved);
+    await verifyWallpaperLayer();
+    console.log("PASS keyboard command palette, collapsible navigation, uploaded wallpaper, independent themes and appearance reload");
+    return saved;
   }
   async function verifyXP(xp) {
     await click("Analytics");
@@ -276,6 +485,8 @@ try {
   await page.send("Page.reload");
   await see("Capture inbox");
   await poll(async () => assert.equal(await evaluate("Boolean(navigator.serviceWorker.controller)"), true));
+  await screenshot("empty-today");
+  const appearance = await appearancePilot();
   await click("Planning");
   await click("New Goal");
   await see("New Life Goal");
@@ -310,12 +521,50 @@ try {
   await fill('input[placeholder="What needs to be done?"]', "Synthetic outline task");
   await click("Add Task");
   await see("Synthetic outline task");
+  const initialWorkspace = (await selector()).active;
+  await poll(async () => assert.ok((await inventory(initialWorkspace)).some(row =>
+    row.collection === "tasks" && row.value.record.title === "Synthetic outline task")));
   console.log("PASS linked weekly focus and task");
+  await click("Tasks");
+  await click("Standalone");
+  await fill('input[placeholder="Add a task..."]', "Synthetic standalone task");
+  await click("Add");
+  await see("Synthetic standalone task");
+  await click("Complete Synthetic standalone task");
+  await click("Mark Synthetic standalone task incomplete");
+  await poll(async () => assert.ok(await evaluate("Boolean(" + match("Complete Synthetic standalone task") + ")")));
+  console.log("PASS standalone task created, completed and reopened");
   await click("Habits");
   await fill('input[placeholder="e.g. Read 30 minutes"]', "Synthetic reading");
   await click("Select Every Day");
   await click("Add Habit");
   await see("Synthetic reading");
+  const today = await evaluate('new Intl.DateTimeFormat("sv-SE").format(new Date())');
+  const habitDay = match("Synthetic reading, " + today);
+  await click("Synthetic reading, " + today);
+  await poll(async () => assert.equal(await evaluate(habitDay + '?.getAttribute("aria-pressed")'), "true"));
+  await poll(async () => assert.ok((await inventory(initialWorkspace)).some(row => row.collection === "habit-completions")));
+  await click("Synthetic reading, " + today);
+  await poll(async () => assert.equal(await evaluate(habitDay + '?.getAttribute("aria-pressed")'), "false"));
+  await poll(async () => assert.ok(!(await inventory(initialWorkspace)).some(row => row.collection === "habit-completions")));
+  console.log("PASS habit recorded and reversed through the weekly tracker");
+  await evaluate(match("Open Quick Capture") + ".focus()");
+  await click("Open Quick Capture");
+  await see("Quick Capture");
+  assert.equal(await evaluate("document.activeElement.id"), "quick-capture-text");
+  for (const modifier of [0, 8]) for (let n = 0; n < 5; n++) {
+    await key("Tab", modifier);
+    assert.ok(await evaluate('document.activeElement?.closest("dialog[open]") !== null'));
+  }
+  await key("Escape");
+  await poll(async () => assert.equal(await evaluate('document.activeElement?.getAttribute("aria-label")'), "Open Quick Capture"));
+  await click("Open Quick Capture");
+  await fill("#quick-capture-text", "Synthetic capture for backup");
+  await click("Capture");
+  await click("Dashboard");
+  await see("Synthetic capture for backup");
+  console.log("PASS Quick Capture keyboard containment, Escape, focus restoration and persisted capture");
+  await captureOverview();
   await click("ATLAS brief");
   await see("ATLAS morning brief");
   await see("Synthetic outline task");
@@ -347,6 +596,8 @@ try {
   const reloadMs = Math.round(performance.now() - startup);
   const original = await selector();
   const backedUp = await inventory(original.active);
+  assert.ok(backedUp.some(row => row.collection === "captures" && row.value.capture.text === "Synthetic capture for backup"));
+  assert.ok(backedUp.some(row => row.collection === "tasks" && row.value.record.title === "Synthetic standalone task" && !row.value.record.completed));
   const history = backedUp.filter(row => row.collection === "execution-history").map(row => row.value.record);
   assert.equal(history.filter(row => row.type === "task_completed" && row.entityId === Number(focusId)).length, 1);
   const focusEvents = history.filter(row => row.type === "system" && row.metadata?.eventKind === "focus_session_completed" && row.entityId === Number(focusId));
@@ -388,7 +639,7 @@ try {
   await selectBackup(backupPath);
   await fill('input[autocomplete="off"][type="password"]', password);
   assert.equal(await evaluate(`(() => {
-    const file = document.querySelector('input[type="file"]');
+      const file = document.querySelector('input[type="file"][accept*=".lifeos"]');
     return file.files[0]?.size === ${Buffer.byteLength(protectedText)} && file.form.checkValidity();
   })()`), true);
   await click("Inspect backup");
@@ -425,8 +676,12 @@ try {
   await see("Capture inbox");
   assert.equal((await selector()).active, original.active);
   assert.deepEqual(await inventory(original.active), originalAfterBackup);
+  if (appearance) {
+    assert.deepEqual(await savedAppearance(), appearance);
+    await verifyWallpaperLayer();
+  }
   console.log("PASS derived XP, protected download, incorrect password rejection, verified candidate, activation, reload and exact original preservation");
-  for (const width of [320, 390, 430, 768, 1024, 1366]) {
+  for (const width of [320, 390, 430, 768, 1024, 1366, 1920]) {
     await page.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
     await page.send("Emulation.setEmulatedMedia", { features: [
       { name: "prefers-color-scheme", value: "dark" }, { name: "prefers-reduced-motion", value: "reduce" },
@@ -445,6 +700,7 @@ try {
         assert.equal(await evaluate(match(theme) + '.getAttribute("aria-pressed")'), "true");
       });
       assert.ok(await evaluate("document.documentElement.scrollWidth <= innerWidth"), width + "px settings overflow");
+      if (appearance && expected === "dark") await verifyWallpaperLayer();
     }
     if (width < 1024 && await evaluate("Boolean(" + match("Open navigation menu") + ")")) await click("Open navigation menu");
     await click("Planning");
@@ -465,6 +721,11 @@ try {
     await poll(async () => assert.equal(await evaluate('Boolean(document.querySelector("dialog[open]"))'), false));
     assert.ok(await evaluate("document.activeElement === " + match("New Goal")), "Focus restored");
     console.log("PASS " + width + "px navigation, themes, no horizontal overflow, keyboard containment and focus return");
+  }
+  if (appearance) {
+    await click("Settings");
+    await click("Dark");
+    await verifyWallpaperLayer();
   }
   const { identifier } = await page.send("Page.addScriptToEvaluateOnNewDocument", {
     source: `(() => {
@@ -528,17 +789,34 @@ try {
   await click("Reviews");
   await see("Reviews");
   await click("Focus");
-  await see("No active tasks are available");
+  await poll(async () => assert.deepEqual(
+    await evaluate('[...document.querySelectorAll("#focus-task option")].filter(option => option.value).map(option => option.textContent)'),
+    ["Synthetic standalone task"], "Only the reopened task is eligible offline"));
   await click("Leave Focus Mode");
   await click("Planning");
   await click("New Goal");
   await fill('input[placeholder="Get into MIT"]', "Synthetic goal created after cold startup");
   await click("Create Goal");
   await see("Synthetic goal created after cold startup");
+  await poll(async () => assert.ok((await inventory(original.active)).some(row =>
+    row.collection === "life-goals" && row.value.record.title === "Synthetic goal created after cold startup")));
   for (const route of ["Statistics", "Reviews", "LocalFocusApplication"]) {
     assert.ok([...cacheResponses].some(path => path.startsWith(base + "assets/" + route + "-")),
       "Service worker must supply the offline " + route + " chunk");
   }
+  await click("Tasks");
+  await fill('input[placeholder="Add a task..."]', "Synthetic focus across update");
+  await click("Add");
+  await see("Synthetic focus across update");
+  await click("Focus");
+  const updateFocusTask = await poll(async () => {
+    const id = await evaluate('[...document.querySelectorAll("#focus-task option")].find(el => el.innerText === "Synthetic focus across update")?.value');
+    assert.ok(id);
+    return id;
+  });
+  await fill("#focus-task", updateFocusTask);
+  await click("Start Focus");
+  await seeRunningFocus();
   console.log("PASS " + (nativeInstalled ? "installed standalone" : "browser-tab") +
     " cold startup with the local server stopped, offline lazy pages, XP and new local planning");
 
@@ -620,6 +898,7 @@ try {
   await attach(primary);
   assert.equal(await evaluate(updateWaiting), true);
   assert.equal(await evaluate('document.getElementById("root").dataset.pilotVersion ?? ""'), "");
+  await seeRunningFocus();
   await stopChrome();
   await stopServer();
   await startChrome();
@@ -630,14 +909,27 @@ try {
   assert.equal(await evaluate('document.getElementById("root").dataset.pilotVersion'), "updated");
   assert.ok(await evaluate(`caches.keys().then(keys => keys.some(key => key.endsWith(${JSON.stringify(nextId)})))`));
   assert.deepEqual(await inventory(original.active), latest);
-  await verifyXP(xp);
+  if (appearance) {
+    assert.deepEqual(await savedAppearance(), appearance);
+    await verifyWallpaperLayer();
+  }
+  const latestXp = latest.filter(row => row.collection === "execution-history").reduce((total, row) => total + row.value.record.xpAwarded, 0);
+  await verifyXP(latestXp);
+  await click("Focus");
+  await see("Synthetic focus across update");
+  await seeRunningFocus();
+  await click("End Session");
+  await see("Some elapsed time could not be measured");
+  await key("Escape");
+  assert.deepEqual(await inventory(original.active), latest);
   const storage = await evaluate("navigator.storage.estimate()");
   console.log("PASS update waited for both clients and the pending save, then reopened offline with unchanged data");
   assert.deepEqual(outside, []);
   assert.deepEqual(exceptions, []);
   assert.deepEqual(contentPolicyViolations, []);
   console.log(JSON.stringify({ browser: version.Browser, os: release(), origin: manifestId, nativeInstalled: !!nativeInstalled,
-    reloadMs, coldStartMs, resources, usageBytes: storage.usage, xp, externalRequests: outside.length, exceptions: exceptions.length }));
+    reloadMs, coldStartMs, resources, usageBytes: storage.usage, wallpaperBytes: appearance?.photoBytes, xp,
+    externalRequests: outside.length, exceptions: exceptions.length }));
   console.log("PASS account-free start, canonical page navigation, persistence on reload, and zero external requests");
 } finally {
   try {

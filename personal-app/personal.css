@@ -6,13 +6,40 @@
 .aurora-wallpaper img, .aurora-scrim { position: absolute; inset: 0; width: 100%; height: 100%; }
 .aurora-scrim { background: var(--lifeos-app); }
 .aurora-root :is([data-personal-shell], [data-personal-startup]) { background: transparent; }
+.aurora-root {
+  --lifeos-radius-surface: 1.125rem;
+  --lifeos-shadow-surface: 0 1px 2px rgb(0 0 0 / 16%), 0 12px 36px rgb(0 0 0 / 17%);
+  --aurora-canvas-glow: #293b50;
+}
+:root[data-theme="light"] .aurora-root {
+  --lifeos-shadow-surface: 0 1px 2px rgb(30 52 80 / 5%), 0 10px 32px rgb(30 52 80 / 8%);
+  --lifeos-muted: #3c4e65;
+  --aurora-canvas-glow: #dce9f3;
+}
+.aurora-root[data-scene="default"] .aurora-wallpaper::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at 58% 0%, var(--aurora-canvas-glow), transparent 72%);
+}
 .aurora-root :is([data-lifeos-card], .lifeos-surface-panel) {
   background: color-mix(in srgb, var(--lifeos-surface) var(--aurora-opacity), transparent);
 }
 .aurora-root .lifeos-page-header { background: color-mix(in srgb, var(--lifeos-surface-secondary) var(--aurora-opacity), transparent); }
 .aurora-root[data-glass="on"] :is(.aurora-studio, .aurora-hero) { backdrop-filter: blur(8px); }
+.aurora-root dialog [data-lifeos-card],
+.aurora-root [data-lifeos-card]:has(> form) {
+  background: var(--lifeos-surface);
+}
+.aurora-root [data-aurora-sidebar] button:focus-visible,
+.aurora-root summary:focus-visible,
+.aurora-settings-links a:focus-visible {
+  outline: 2px solid var(--lifeos-focus);
+  outline-offset: 2px;
+}
 .aurora-root[data-density="compact"] [data-personal-shell] main { padding-inline: clamp(.75rem, 2vw, 1.25rem); padding-top: .75rem; }
 .aurora-root[data-density="compact"] :is(.lifeos-page-header, [data-lifeos-card]) { padding: 1rem; }
+.aurora-root :where(button)[aria-pressed="true"] { border-color: var(--lifeos-accent); box-shadow: inset 0 0 0 1px var(--lifeos-accent); }
 .aurora-root[data-motion="reduced"] :is(*, *::before, *::after) {
   animation-duration: .01ms !important; animation-iteration-count: 1 !important;
   transition-duration: .01ms !important; scroll-behavior: auto !important;
@@ -21,4 +48,45 @@
   scrollbar-width: thin;
   background-color: color-mix(in srgb, var(--lifeos-surface) var(--aurora-sidebar-opacity), transparent);
 }
+.aurora-root .aurora-sidebar-nav { scrollbar-width: thin; scrollbar-color: var(--lifeos-border) transparent; padding-block: .75rem; }
+.aurora-root .aurora-profile-text { overflow-wrap: anywhere; }
+.aurora-root #personal-appearance:focus-visible { outline: 2px solid var(--lifeos-focus); outline-offset: .5rem; border-radius: .25rem; }
+.aurora-root .aurora-nav-items { display: grid; gap: .25rem; }
+.aurora-root .aurora-nav-items > button { min-height: 2.75rem; margin: 0; padding-block: .5rem; border-radius: .75rem; transition-property: color, background-color, border-color; }
+.aurora-root .aurora-nav-items > button[aria-current="page"] { box-shadow: inset 3px 0 var(--lifeos-accent); }
+.aurora-root .aurora-command-row[data-highlighted="true"], .aurora-root .aurora-command-row:hover { background: var(--lifeos-selected); }
+.aurora-root button { transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease, color 140ms ease; }
+.aurora-root button:not(:disabled):active { box-shadow: inset 0 0 0 1px var(--lifeos-border); }
+.aurora-root [data-personal-page] :is(h1, h2) { text-wrap: balance; }
+.aurora-root [data-personal-page="habits"] button[data-habit-day] { min-width: 44px; min-height: 44px; }
+.aurora-root [data-personal-page="habits"] button[data-habit-day][aria-pressed="true"] {
+  border-color: var(--lifeos-success);
+  box-shadow: none;
+}
+.aurora-root dialog[open] { animation: aurora-dialog-enter 140ms ease-out both; }
+@keyframes aurora-dialog-enter { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+.aurora-settings-links a { border: 1px solid var(--lifeos-border); border-radius: .65rem; padding: .55rem .75rem; font-size: .875rem; }
+.aurora-root .aurora-hero {
+  background: radial-gradient(ellipse at 12% 5%, color-mix(in srgb, var(--lifeos-accent) 15%, transparent), transparent 58%),
+    color-mix(in srgb, var(--lifeos-surface-secondary) var(--aurora-opacity), transparent);
+  padding: clamp(1.25rem, 4vw, 3rem);
+  border-color: color-mix(in srgb, var(--lifeos-accent) 24%, var(--lifeos-border));
+}
+.aurora-hero .lifeos-page-title { font-size: clamp(1.85rem, 4vw, 3.05rem); letter-spacing: -.045em; }
+.aurora-next { border-inline-start: 2px solid var(--lifeos-accent); border-radius: .8rem; background: var(--lifeos-surface); padding: clamp(1rem, 2vw, 1.4rem); }
 .aurora-focus > main, .aurora-focus > div { background: transparent; }
+@media (hover: hover) {
+  .aurora-root .aurora-command-trigger:hover, .aurora-settings-links a:hover { background: var(--lifeos-hover); }
+  .aurora-root .aurora-settings-links a { transition: background-color 140ms ease, border-color 140ms ease; }
+  .aurora-root .aurora-settings-links a:hover { border-color: var(--lifeos-accent); }
+}
+@media (max-width: 1023px) {
+  .aurora-root .aurora-sidebar-collapse { display: none; }
+  .aurora-root [data-aurora-sidebar][data-drawer-closed] { visibility: hidden; }
+}
+@media (min-width: 1024px) {
+  .aurora-root [data-aurora-sidebar][data-collapsed] { width: 5rem; }
+  .aurora-root [data-collapsed] :is(.aurora-brand h1, .aurora-sidebar-description, .aurora-nav-items button span, .aurora-command-trigger span, .aurora-command-trigger kbd, .aurora-profile-text) { display: none; }
+  .aurora-root [data-collapsed] :is(.aurora-brand, .aurora-sidebar-nav) { padding-inline: .65rem; }
+  .aurora-root [data-collapsed] :is(.aurora-nav-items button, .aurora-command-trigger) { justify-content: center; padding-inline: 0; }
+}

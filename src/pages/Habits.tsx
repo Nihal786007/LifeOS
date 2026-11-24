@@ -1331,6 +1331,9 @@ export default function Habits() {
                                   ) : (
                                     <button
                                       type="button"
+                                      data-habit-day=""
+                                      aria-label={`${habit.name}, ${dateString}`}
+                                      aria-pressed={completed}
                                       disabled={
                                         !canToggle
                                       }

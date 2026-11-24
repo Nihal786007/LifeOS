@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 import type { Plugin } from "vite";
 import { LOCAL_SCHEMA_VERSION } from "../../src/data/local/localWorkspaceDatabase";
+import { PERSONAL_VERSION } from "./personalVersion";
 
 const sha256 = (data: string | Uint8Array) => createHash("sha256").update(data).digest("hex");
 const readAsset = (fileName: string) => readFileSync(new URL(fileName, import.meta.url));
@@ -27,7 +28,7 @@ export function buildPersonalPwa(): Plugin {
           files[fileName] = sha256(source);
         }
         const worker = readAsset("worker.js").toString("utf8");
-        const release = { scope, schema: LOCAL_SCHEMA_VERSION, files };
+        const release = { scope, schema: LOCAL_SCHEMA_VERSION, version: PERSONAL_VERSION, files };
         const id = sha256(JSON.stringify(release) + worker);
         this.emitFile({ type: "asset", fileName: "service-worker.js",
           source: `const RELEASE = ${JSON.stringify({ ...release, id })};\n${worker}` });

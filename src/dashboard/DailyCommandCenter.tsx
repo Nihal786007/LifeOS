@@ -35,6 +35,7 @@ interface DailyCommandCenterProps {
   onNavigate: (destination: DashboardDestination) => void;
   onOpenCapture: () => void;
   onStartFocus: (taskId?: number) => void;
+  personal?: boolean;
 }
 
 const PRIORITY_STYLE = {
@@ -62,7 +63,7 @@ function TaskContext({ task }: { task: DailyTaskItem }) {
   );
 }
 
-export default function DailyCommandCenter({ orchestrator, onNavigate, onOpenCapture, onStartFocus }: DailyCommandCenterProps) {
+export default function DailyCommandCenter({ orchestrator, onNavigate, onOpenCapture, onStartFocus, personal }: DailyCommandCenterProps) {
   const canonicalState = useAtlasCanonicalState();
   const planningExecution = usePlanningExecution();
   const habitExecution = useHabitExecution();
@@ -81,7 +82,7 @@ export default function DailyCommandCenter({ orchestrator, onNavigate, onOpenCap
   );
   const brief = deterministic.dailyBrief;
   const importantRisk = brief.keyRisks[0];
-  const positiveSignal = brief.positiveSignals[0];
+  const positiveSignal = brief.positiveSignals.find(signal => !personal || signal.id !== "no-current-risk");
   const atlasInsight = importantRisk
     ? { title: importantRisk.title, reason: importantRisk.reasons[0], important: true }
     : brief.primaryFocus.kind !== "maintenance"
@@ -92,25 +93,30 @@ export default function DailyCommandCenter({ orchestrator, onNavigate, onOpenCap
 
   return (
     <div className="mx-auto max-w-[1500px] space-y-6 pb-10">
-      <header className="lifeos-page-header">
+      <header className={personal ? "lifeos-page-header aurora-hero" : "lifeos-page-header"}>
         <div className="grid gap-6 lg:grid-cols-[1.25fr_0.75fr] lg:items-end">
           <div>
-            <p className="lifeos-page-eyebrow">Daily command center</p>
+            <p className="lifeos-page-eyebrow">{personal ? daily.dateLabel : "Daily command center"}</p>
             <h1 className="lifeos-page-title">{daily.greeting}</h1>
-            <p className="lifeos-page-description">{daily.dateLabel} · Here’s what matters today.</p>
+            <p className="lifeos-page-description">{personal ? "Make progress on what matters today." : `${daily.dateLabel} · Here’s what matters today.`}</p>
           </div>
-          <div className="rounded-xl border border-lifeos-border bg-lifeos-surface p-4">
-            <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-lifeos-accent">Primary focus</p>
-            <p className="mt-2 text-lg font-bold text-lifeos-text">{brief.primaryFocus.title}</p>
-            <p className="mt-1 text-xs leading-5 text-lifeos-text-secondary">{brief.primaryFocus.reasons[0]}</p>
+          <div className={personal ? "aurora-next" : "rounded-xl border border-lifeos-border bg-lifeos-surface p-4"}>
+            <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-lifeos-accent">{personal ? "Next up" : "Primary focus"}</p>
+            <p className="mt-2 break-words text-lg font-bold text-lifeos-text">{personal
+              ? daily.priorities[0]?.title ?? "Choose one thing to do"
+              : brief.primaryFocus.title}</p>
+            <p className="mt-1 text-sm leading-5 text-lifeos-text-secondary">{personal
+              ? daily.priorities[0]?.reasons[0] ?? "Add a task for today, or start with a goal in Planning."
+              : brief.primaryFocus.reasons[0]}</p>
             {daily.priorities[0] && (
               <Button className="mt-4" onClick={() => onStartFocus(daily.priorities[0].id)}><FaPlay /> Start Focus</Button>
             )}
+            {personal && !daily.priorities[0] && <Button className="mt-4" onClick={() => onNavigate("tasks")}><FaPlus /> Open Tasks</Button>}
           </div>
         </div>
       </header>
 
-      <section aria-labelledby="today-summary-heading" className="lifeos-surface-panel p-4 sm:p-5">
+      {!personal && <section aria-labelledby="today-summary-heading" className="lifeos-surface-panel p-4 sm:p-5">
         <div className="flex items-center justify-between gap-4">
           <div>
             <p className="lifeos-page-eyebrow">Today</p>
@@ -126,7 +132,7 @@ export default function DailyCommandCenter({ orchestrator, onNavigate, onOpenCap
             </div>
           ))}
         </div>
-      </section>
+      </section>}
 
       {googleCalendar.connection.state === "connected" && (
         <section className="lifeos-surface-panel p-5 sm:p-6" aria-labelledby="today-schedule-heading">
@@ -135,7 +141,7 @@ export default function DailyCommandCenter({ orchestrator, onNavigate, onOpenCap
         </section>
       )}
 
-      {daily.priorities.length > 0 && (
+      {daily.priorities.length > (personal ? 1 : 0) && (
         <section aria-labelledby="top-priorities-heading">
           <div className="mb-3 flex items-center gap-3">
             <FaBullseye className="text-lifeos-accent" />
@@ -146,7 +152,7 @@ export default function DailyCommandCenter({ orchestrator, onNavigate, onOpenCap
               <button key={task.id} type="button" onClick={() => onNavigate("tasks")} className="lifeos-surface-panel group p-5 text-left transition hover:border-lifeos-accent">
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-xs font-bold text-lifeos-accent">#{task.rank}</span>
-                  <span className="lifeos-status-pill text-lifeos-warning">ATLAS urgency: {task.tier}</span>
+                  <span className="lifeos-status-pill text-lifeos-warning">{personal ? "Priority" : "ATLAS urgency"}: {task.tier}</span>
                 </div>
                 <h3 className="mt-3 font-bold text-lifeos-text group-hover:text-lifeos-accent">{task.title}</h3>
                 <p className="mt-2 text-xs leading-5 text-lifeos-text-secondary">{task.reasons[0]}</p>
@@ -157,7 +163,7 @@ export default function DailyCommandCenter({ orchestrator, onNavigate, onOpenCap
         </section>
       )}
 
-      {daily.isEmpty ? (
+      {daily.isEmpty ? (!personal && (
         <section className="lifeos-empty-state py-10">
           <FaListCheck className="mx-auto text-2xl text-lifeos-accent" />
           <h2 className="mt-4 text-xl font-bold text-lifeos-text">Nothing planned for today</h2>
@@ -167,11 +173,11 @@ export default function DailyCommandCenter({ orchestrator, onNavigate, onOpenCap
             <Button variant="secondary" onClick={() => onNavigate("planning")}>Open Planning</Button>
           </div>
         </section>
-      ) : (
+      )) : (
         <section className="grid gap-5 xl:grid-cols-2">
           <article className="lifeos-surface-panel p-5 sm:p-6">
             <div className="flex items-center justify-between gap-4">
-              <div><p className="lifeos-page-eyebrow">Execution</p><h2 className="mt-1 text-lg font-bold text-lifeos-text">Today’s tasks</h2></div>
+              <div><p className="lifeos-page-eyebrow">{personal ? "To do" : "Execution"}</p><h2 className="mt-1 text-lg font-bold text-lifeos-text">Today’s tasks</h2></div>
               <Button variant="ghost" onClick={() => onNavigate("tasks")}>All tasks <FaArrowRight /></Button>
             </div>
             {daily.tasks.length === 0 ? <p className="lifeos-empty-state mt-4">No due or overdue tasks today.</p> : (
@@ -235,7 +241,7 @@ export default function DailyCommandCenter({ orchestrator, onNavigate, onOpenCap
         {daily.progress.executionCount > 0 && <article className="lifeos-surface-panel p-5 sm:p-6">
           <p className="lifeos-page-eyebrow">Today’s progress</p>
           <div className="mt-4 grid grid-cols-2 gap-3">
-            {[["Tasks completed", daily.progress.tasksCompleted], ["Habits completed", daily.progress.habitsCompleted], ["XP earned", daily.progress.xpEarned], ["Execution events", daily.progress.executionCount]].map(([label, value]) => (
+            {[["Tasks completed", daily.progress.tasksCompleted], ["Habits completed", daily.progress.habitsCompleted], ["XP earned", daily.progress.xpEarned], ...(personal ? [] : [["Execution events", daily.progress.executionCount]])].map(([label, value]) => (
               <div key={label} className="rounded-xl bg-lifeos-surface-secondary p-3">
                 <p className="text-xl font-bold text-lifeos-text">{value}</p><p className="mt-1 text-[11px] uppercase tracking-wider text-lifeos-muted">{label}</p>
               </div>
@@ -245,10 +251,14 @@ export default function DailyCommandCenter({ orchestrator, onNavigate, onOpenCap
         <div className="space-y-5">
           {atlasInsight && (
             <article className={`rounded-2xl border p-5 ${atlasInsight.important ? "border-lifeos-warning bg-lifeos-warning/5" : "border-lifeos-border bg-lifeos-surface"}`}>
-              <div className="flex items-center gap-2 text-lifeos-accent">{atlasInsight.important ? <FaTriangleExclamation /> : <FaBrain />}<p className="text-[11px] font-bold uppercase tracking-[0.12em]">Deterministic ATLAS insight</p></div>
+              <div className="flex items-center gap-2 text-lifeos-accent">{atlasInsight.important ? <FaTriangleExclamation /> : <FaBrain />}<p className="text-[11px] font-bold uppercase tracking-[0.12em]">{personal ? "ATLAS noticed" : "Deterministic ATLAS insight"}</p></div>
               <h2 className="mt-3 font-bold text-lifeos-text">{atlasInsight.title}</h2>
               <p className="mt-2 text-sm leading-6 text-lifeos-text-secondary">{atlasInsight.reason}</p>
+              {personal && <Button className="mt-2" variant="ghost" onClick={() => onNavigate("atlas")}>Read the ATLAS brief <FaArrowRight /></Button>}
             </article>
+          )}
+          {personal && daily.isEmpty && !atlasInsight && (
+            <p className="text-sm text-lifeos-text-secondary">ATLAS can suggest a starting point once you add a task, goal or habit.</p>
           )}
           <article className="lifeos-surface-panel p-5">
             <p className="lifeos-page-eyebrow">Quick actions</p>
@@ -257,7 +267,7 @@ export default function DailyCommandCenter({ orchestrator, onNavigate, onOpenCap
               <Button variant="secondary" onClick={() => onStartFocus(daily.priorities[0]?.id)}><FaPlay /> Focus</Button>
               <Button variant="secondary" onClick={onOpenCapture}><FaBolt /> Capture</Button>
               <Button variant="secondary" onClick={() => onNavigate("planning")}><FaFlagCheckered /> Planner</Button>
-              <Button variant="secondary" onClick={() => onNavigate("atlas")}><FaBrain /> Ask ATLAS</Button>
+              <Button variant="secondary" onClick={() => onNavigate("atlas")}><FaBrain /> {personal ? "ATLAS brief" : "Ask ATLAS"}</Button>
             </div>
           </article>
         </div>

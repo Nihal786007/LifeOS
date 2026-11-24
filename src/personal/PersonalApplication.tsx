@@ -1,4 +1,4 @@
-import { lazy, Suspense, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import AppShell from "../components/AppShell";
 import Button from "../components/ui/Button";
@@ -16,6 +16,7 @@ import { AppearanceStudio } from "./appearance/AppearanceStudio";
 import { useWorkspace } from "../workspace/workspaceContext";
 import type { PersonalWorkspace } from "./personalRegistry";
 import { PersonalMorningBrief } from "./PersonalMorningBrief";
+import { PersonalCommandPalette, type PersonalCommand } from "./PersonalCommandPalette";
 
 const deterministicAtlas = new AtlasAIOrchestrator(null);
 const Statistics = lazy(() => import("../pages/Statistics"));
@@ -24,6 +25,7 @@ const LocalFocusApplication = lazy(() => import("../focus/LocalFocusApplication"
   .then(module => ({ default: module.LocalFocusApplication })));
 const pages = new Set(["dashboard", "planning", "tasks", "habits", "statistics", "reviews", "settings", "atlas", "focus"]);
 const loadingPage = <p role="status" className="p-4 text-lifeos-text-secondary">Opening page…</p>;
+const focusAppearance = () => document.getElementById("personal-appearance")?.focus();
 
 function LocalPreferences({ recovery }: { recovery?: ReactNode }) {
   const { profile } = useApp();
@@ -50,13 +52,20 @@ function LocalPreferences({ recovery }: { recovery?: ReactNode }) {
       if (scope.isCurrent()) setSaving(false);
     }
   }
-  return <div className="mx-auto max-w-3xl space-y-5">
-    <h1 className="lifeos-page-title">Personal settings</h1>
+  return <div data-personal-settings="" className="mx-auto max-w-3xl space-y-5">
+    <header className="lifeos-page-header">
+      <h1 className="lifeos-page-title">Personal settings</h1>
+      <p className="lifeos-page-description">Your workspace lives in this browser. Keep a protected backup to recover it on another device.</p>
+      <nav className="aurora-settings-links mt-4 flex flex-wrap gap-2" aria-label="Settings sections">
+        <a href="#personal-profile">Profile</a><a href="#personal-appearance">Appearance</a>
+        <a href="#personal-recovery">Backup and recovery</a><a href="#personal-installation">Updates</a>
+      </nav>
+    </header>
     <Card>
-      <h2 className="text-xl font-bold">Profile</h2>
+      <h2 id="personal-profile" className="text-xl font-bold">Profile</h2>
       <form className="mt-4 space-y-4" onSubmit={event => { event.preventDefault(); void save(); }}>
-        <label className="block">Name<input className="lifeos-input mt-1 block w-full" value={name} onChange={event => setName(event.target.value)} /></label>
-        <label className="block">Occupation<input className="lifeos-input mt-1 block w-full" value={occupation} onChange={event => setOccupation(event.target.value)} /></label>
+        <label className="block">Name<input className="lifeos-field mt-1 block w-full" value={name} onChange={event => setName(event.target.value)} /></label>
+        <label className="block">Occupation<input className="lifeos-field mt-1 block w-full" value={occupation} onChange={event => setOccupation(event.target.value)} /></label>
         <Button type="submit" disabled={saving}>{saving ? "Saving…" : "Save profile"}</Button>
       </form>
       {status && <p role={failure ? "alert" : "status"} className="mt-3">{status}</p>}
@@ -72,34 +81,62 @@ export function PersonalApplication({ workspace, recovery }: {
   const [page, setPage] = useState("dashboard");
   const [open, setOpen] = useState(false);
   const [capture, setCapture] = useState(false);
+  const [commands, setCommands] = useState(false);
   const [focusTask, setFocusTask] = useState<number>();
   const mainContentRef = useRef<HTMLElement>(null);
-  const { addCapture } = useApp();
+  const { addCapture, profile } = useApp();
+  const goAppearance = useRef(false);
+  useLayoutEffect(() => {
+    if (page !== "settings" || !goAppearance.current) return;
+    goAppearance.current = false;
+    focusAppearance();
+  }, [page]);
+  useEffect(() => {
+    function key(event: KeyboardEvent) {
+      if (page === "focus" || event.repeat || event.altKey || !(event.ctrlKey || event.metaKey) ||
+        event.key.toLowerCase() !== "k" || document.querySelector("dialog[open]")) return;
+      event.preventDefault();
+      setCommands(true);
+    }
+    document.addEventListener("keydown", key);
+    return () => document.removeEventListener("keydown", key);
+  }, [page]);
   function navigate(destination: string) {
     if (!pages.has(destination)) return;
     setPage(destination);
     setOpen(false);
     mainContentRef.current?.scrollTo({ top: 0 });
   }
+  function runCommand(command: PersonalCommand) {
+    setCommands(false);
+    if (command === "capture") { setOpen(false); setCapture(true); }
+    else if (command === "appearance") {
+      setOpen(false);
+      if (page === "settings") requestAnimationFrame(focusAppearance);
+      else { goAppearance.current = true; navigate("settings"); }
+    } else navigate(command);
+  }
   if (page === "focus") {
     return <div className="aurora-focus"><Suspense fallback={loadingPage}>
       <LocalFocusApplication focus={workspace.focus} orchestrator={deterministicAtlas}
         initialTaskId={focusTask} onContinue={() => navigate("focus")}
-        onExit={() => { setFocusTask(undefined); navigate("dashboard"); }} />
+        onExit={() => { setFocusTask(undefined); navigate("dashboard"); }}
+        onOpenTasks={() => { setFocusTask(undefined); navigate("tasks"); }} />
     </Suspense></div>;
   }
-  return <AppShell personalNavigation currentPage={page} setCurrentPage={navigate}
+  return <AppShell personalNavigation personalProfile={profile} onOpenCommands={() => setCommands(true)} currentPage={page} setCurrentPage={navigate}
     navigationOpen={open} setNavigationOpen={setOpen} mainContentRef={mainContentRef}
     floatingControls={<><CaptureFab onClick={() => setCapture(true)} /><CaptureModal
-      open={capture} onClose={() => setCapture(false)} onCapture={addCapture} /></>}>
-    {page === "dashboard" && <DailyCommandCenter orchestrator={deterministicAtlas}
+      open={capture} onClose={() => setCapture(false)} onCapture={addCapture} />
+      {commands && <PersonalCommandPalette onClose={() => setCommands(false)} onCommand={runCommand} />}</>}>
+    {page === "dashboard" && <DailyCommandCenter personal orchestrator={deterministicAtlas}
       onNavigate={navigate} onOpenCapture={() => setCapture(true)}
       onStartFocus={id => { setFocusTask(id); navigate("focus"); }} />}
-    {page === "planning" && <Planning onNavigate={navigate} />}
-    {page === "tasks" && <Tasks />}
-    {page === "habits" && <Habits />}
+    {page === "planning" && <section data-personal-page="planning" aria-label="Planning workspace"><Planning onNavigate={navigate} /></section>}
+    {page === "tasks" && <section data-personal-page="tasks" aria-label="Task workspace"><Tasks /></section>}
+    {page === "habits" && <section data-personal-page="habits" aria-label="Habit workspace"><Habits /></section>}
     <Suspense fallback={loadingPage}>
-      {page === "statistics" && <Statistics />}
+      {page === "statistics" && <Statistics onEmptyTasks={() => navigate("tasks")} />}
       {page === "reviews" && <Reviews local onCreateLifeGoal={() => navigate("planning")} />}
     </Suspense>
     {page === "settings" && <LocalPreferences recovery={recovery} />}

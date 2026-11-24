@@ -9,7 +9,7 @@ const dist = "dist-personal";
 const buffer = name => readFile(join(dist, name));
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 const release = JSON.parse(await buffer("personal-release.json"));
-const { id, scope, schema, files } = release;
+const { id, scope, schema, version, files } = release;
 assert.equal(scope, "/personal/");
 assert.ok(Number.isSafeInteger(schema) && schema > 0);
 assert.match(id, /^[a-f0-9]{64}$/);
@@ -22,7 +22,7 @@ assert.deepEqual(Object.keys(files).sort(), [
 const worker = await buffer("service-worker.js");
 const template = worker.toString().slice(worker.indexOf(10) + 1);
 assert.equal(worker.toString().split("\n")[0], "const RELEASE = " + JSON.stringify(release) + ";");
-assert.equal(id, hash(JSON.stringify({ scope, schema, files }) + template));
+assert.equal(id, hash(JSON.stringify({ scope, schema, version, files }) + template));
 assert.doesNotMatch(template, /\b(?:skipWaiting|clients\.claim|deleteDatabase)\s*\(/);
 assert.equal(containsBundleExposure(worker.toString()), false);
 

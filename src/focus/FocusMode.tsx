@@ -1,4 +1,4 @@
-import { useMemo, useState, type ComponentType } from "react";
+import { useMemo, useRef, useState, type ComponentType } from "react";
 import {
   FaArrowLeft,
   FaBolt,
@@ -20,6 +20,7 @@ import { captureFocusThought, completeFocusedTask } from "./focusAudit";
 import type { FocusEvidenceSource } from "./focusEvidence";
 import { buildFocusInsights } from "./focusInsights";
 import type { FocusSessionController } from "./useFocusSession";
+import { useOptionalWorkspace } from "../workspace/workspaceContext";
 
 interface FocusModeProps {
   orchestrator: Pick<AtlasAIOrchestrator, "buildDeterministicPackage">;
@@ -27,6 +28,7 @@ interface FocusModeProps {
   initialTaskId?: number;
   onContinue(): void;
   onExit(): void;
+  onOpenTasks?(): void;
   historyView?: ComponentType<{ state: FocusEvidenceSource }>;
   localReview?: {
     saving: boolean;
@@ -47,27 +49,31 @@ function formatDuration(value: number): string {
   return [hours, minutes, seconds].map((part) => String(part).padStart(2, "0")).join(":");
 }
 
-export default function FocusMode({ orchestrator, controller, initialTaskId, onContinue, onExit, localReview, historyView: HistoryView }: FocusModeProps) {
+export default function FocusMode({ orchestrator, controller, initialTaskId, onContinue, onExit, onOpenTasks, localReview, historyView: HistoryView }: FocusModeProps) {
   const state = useAtlasCanonicalState();
   const planning = usePlanningExecution();
   const { addCapture } = useApp();
+  const workspace = useOptionalWorkspace();
   const [selectedTaskId, setSelectedTaskId] = useState<number | "">(() => initialTaskId ?? "");
   const [captureText, setCaptureText] = useState("");
   const [captureStatus, setCaptureStatus] = useState<string | null>(null);
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [reviewSeconds, setReviewSeconds] = useState("");
+  const [taskCompletion, setTaskCompletion] = useState<"idle" | "saving" | "unconfirmed">("idle");
+  const completing = useRef(false);
   const validReview = /^\d+$/.test(reviewSeconds) && Number(reviewSeconds) > 0 &&
     Number.isSafeInteger(Number(reviewSeconds) * 1_000);
   const localDisabled = !!localReview && (localReview.saving || controller.phase !== "ready");
 
   const availableTasks = useMemo(() => state.tasks.filter((task) => !task.completed), [state.tasks]);
   const activeSelection = availableTasks.some((task) => task.id === selectedTaskId) ? selectedTaskId : "";
-  const relationship = useMemo(() => controller.task ? TaskRelationshipEngine.resolve({
+  const selected = controller.task?.id ?? activeSelection;
+  const relationship = useMemo(() => selected !== "" ? TaskRelationshipEngine.resolve({
     tasks: [...state.tasks],
     lifeGoals: [...state.lifeGoals],
     monthlyTargets: [...state.monthlyTargets],
     weeklyTargets: [...state.weeklyTargets],
-  }, controller.task.id) : null, [controller.task, state.lifeGoals, state.monthlyTargets, state.tasks, state.weeklyTargets]);
+  }, selected) : null, [selected, state.lifeGoals, state.monthlyTargets, state.tasks, state.weeklyTargets]);
   const priorities = useMemo(
     () => orchestrator.buildDeterministicPackage(state).intelligenceReport.priorities.rankedTasks,
     [orchestrator, state]
@@ -94,6 +100,31 @@ export default function FocusMode({ orchestrator, controller, initialTaskId, onC
     } catch {
       setCaptureStatus("Capture could not be saved.");
     }
+  }
+
+  async function finishFocusedTask(id: number) {
+    if (!localReview) {
+      completeFocusedTask(id, planning.completeTask);
+      controller.clearOutcome();
+      onExit();
+      return;
+    }
+    if (completing.current || taskCompletion !== "idle" || !workspace?.isCurrent()) return;
+    completing.current = true;
+    setTaskCompletion("saving");
+    try {
+      const result = await planning.completeTask(id);
+      if (!workspace.isCurrent()) return;
+      if ((result?.status === "saved" || result?.status === "recovered") &&
+          result.receipt.owner === workspace.key && result.receipt.taskId === id && result.receipt.completed) {
+        controller.clearOutcome();
+        onExit();
+        return;
+      }
+      setTaskCompletion("unconfirmed");
+    } catch {
+      if (workspace.isCurrent()) setTaskCompletion("unconfirmed");
+    } finally { completing.current = false; }
   }
 
   if (controller.phase === "loading") {
@@ -126,7 +157,9 @@ export default function FocusMode({ orchestrator, controller, initialTaskId, onC
             <p className="lifeos-page-eyebrow">Choose one thing</p>
             <h2 className="mt-2 text-2xl font-bold">What deserves your full attention?</h2>
             {availableTasks.length === 0 ? (
-              <div className="lifeos-empty-state mt-6">No active tasks are available. Create one in Tasks, then return to Focus Mode.</div>
+              <div className="lifeos-empty-state mt-6">No active tasks are available. Create one in Tasks, then return to Focus Mode.
+                {onOpenTasks && <div className="mt-3"><Button onClick={onOpenTasks}>Open Tasks</Button></div>}
+              </div>
             ) : (
               <>
                 <label htmlFor="focus-task" className="mt-7 block text-sm font-semibold text-lifeos-text-secondary">Task</label>
@@ -134,6 +167,7 @@ export default function FocusMode({ orchestrator, controller, initialTaskId, onC
                   <option value="">Select an active task</option>
                   {availableTasks.map((task) => <option key={task.id} value={task.id}>{task.title}</option>)}
                 </select>
+                {onOpenTasks && relationship?.lifeGoal && <p className="mt-2 text-sm text-lifeos-muted">Supports {relationship.lifeGoal.title}</p>}
                 <Button className="mt-5 w-full" disabled={activeSelection === "" || localDisabled} onClick={() => activeSelection !== "" && controller.start(activeSelection)}><FaCirclePlay /> Start Focus</Button>
               </>
             )}
@@ -177,10 +211,17 @@ export default function FocusMode({ orchestrator, controller, initialTaskId, onC
             <h2 className="mt-2 text-3xl font-bold">{formatDuration(controller.outcome.durationMs)} focused</h2>
             <p className="mt-3 text-sm text-lifeos-text-secondary">Ending Focus Mode kept the task open and recorded one zero-XP audit event.</p>
             <div className="mt-6 flex flex-wrap justify-center gap-3">
-              <Button onClick={() => { completeFocusedTask(controller.outcome!.executionRecord.entityId, planning.completeTask); controller.clearOutcome(); onExit(); }}><FaCheck /> Complete Task</Button>
-              <Button variant="secondary" onClick={() => { controller.clearOutcome(); onExit(); }}>Keep Task Open</Button>
+              {taskCompletion === "unconfirmed" ? <>
+                <p role="alert" className="w-full text-sm text-lifeos-danger">Task completion could not be confirmed. Check Tasks before trying again.</p>
+                <Button variant="secondary" onClick={() => { controller.clearOutcome(); (onOpenTasks ?? onExit)(); }}>Check Tasks</Button>
+              </> : <>
+                <Button disabled={taskCompletion === "saving"} onClick={() => void finishFocusedTask(controller.outcome!.executionRecord.entityId)}>
+                  <FaCheck /> {taskCompletion === "saving" ? "Saving task…" : "Complete Task"}
+                </Button>
+                <Button disabled={taskCompletion === "saving"} variant="secondary" onClick={() => { controller.clearOutcome(); onExit(); }}>Keep Task Open</Button>
+              </>}
             </div>
-            {nextTask && <button type="button" onClick={() => { onContinue(); setSelectedTaskId(nextTask.id); controller.clearOutcome(); }} className="mt-6 text-sm font-semibold text-lifeos-accent hover:underline">Next suggested task: {nextTask.title}</button>}
+            {nextTask && taskCompletion === "idle" && <button type="button" onClick={() => { onContinue(); setSelectedTaskId(nextTask.id); controller.clearOutcome(); }} className="mt-6 text-sm font-semibold text-lifeos-accent hover:underline">Next suggested task: {nextTask.title}</button>}
           </section>
         )}
         {!controller.session && HistoryView && <HistoryView state={{tasks:[...state.tasks],lifeGoals:[...state.lifeGoals],monthlyTargets:[...state.monthlyTargets],weeklyTargets:[...state.weeklyTargets],executionRecords:state.executionHistory}}/>}

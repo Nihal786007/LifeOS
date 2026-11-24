@@ -50,16 +50,20 @@ export async function requestInstallation() {
 }
 
 export function readOfflineStatus(worker: ServiceWorker) {
-  return new Promise<boolean>(resolve => {
+  return new Promise<{ ready: boolean; version?: string; id?: string }>(resolve => {
     const { port1, port2 } = new MessageChannel();
-    const finish = (value: boolean) => {
+    const finish = (value: { ready: boolean; version?: string; id?: string }) => {
       window.clearTimeout(timeout);
       port1.close();
       resolve(value);
     };
-    const timeout = window.setTimeout(() => finish(false), 2500);
-    port1.onmessage = event => finish(event.data?.ready === true);
+    const timeout = window.setTimeout(() => finish({ ready: false }), 2500);
+    port1.onmessage = event => finish({
+      ready: event.data?.ready === true,
+      version: typeof event.data?.version === "string" && /^\d+\.\d+[a-zA-Z0-9.-]{0,30}$/.test(event.data.version) ? event.data.version : undefined,
+      id: typeof event.data?.id === "string" && /^[a-f0-9]{64}$/.test(event.data.id) ? event.data.id : undefined,
+    });
     try { worker.postMessage("lifeos-shell-status", [port2]); }
-    catch { finish(false); }
+    catch { finish({ ready: false }); }
   });
 }
