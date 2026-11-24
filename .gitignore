@@ -59,3 +59,4 @@ supabase/.temp/
 *.sln
 *.sw?
 dist-real-app-demo/
+dist-personal/

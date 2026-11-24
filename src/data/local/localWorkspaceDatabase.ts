@@ -16,6 +16,10 @@ export interface LocalDatabaseOptions {
   channelFactory?: ((name: string) => Channel) | null;
   /** Candidate recovery may only initialize a database that did not exist. */
   requireNew?: boolean;
+  /** Opening an already selected workspace must not create an empty replacement. */
+  requireExisting?: boolean;
+  /** Match a persistent first-run reservation across interrupted creation. */
+  creationTicket?: string;
 }
 
 const observers = new Map<string, Set<(event: Change) => void>>();
@@ -74,6 +78,7 @@ export class LocalWorkspaceDatabase {
     const opening = openLocalConnection({ factory, name: this.name, version: LOCAL_SCHEMA_VERSION,
       upgrade: (database, transaction, oldVersion, fail) => {
         if (this.options.requireNew && oldVersion !== 0) throw new LocalStorageError("constraint");
+        if (this.options.requireExisting && oldVersion === 0) throw new LocalStorageError("schema-mismatch");
         created = oldVersion === 0;
         if (oldVersion > 3) throw new LocalStorageError("version-mismatch");
         if (oldVersion === 0) {
@@ -97,12 +102,20 @@ export class LocalWorkspaceDatabase {
         const missingDomains = oldVersion === 3 ? ["habits"] as const : REVISION_DOMAINS;
         const revisions = () => { for (const domain of missingDomains) records.add({ collection: REVISION_COLLECTION, id: domain,
           value: { version: 1, owner: next.owner, domain, revision: oldVersion === 0 ? 0 : 1 } }); };
-        if (oldVersion === 0) { metadata.add(next); revisions(); }
+        if (oldVersion === 0) {
+          metadata.add(this.options.creationTicket ? { ...next, creationTicket: this.options.creationTicket } : next);
+          revisions();
+        }
         else {
           const request = metadata.get("workspace");
           request.onsuccess = () => {
             if (!request.result || request.result.owner !== next.owner || request.result.version !== oldVersion) fail(new LocalStorageError("schema-mismatch"));
-            else { metadata.put(next); revisions(); }
+            else if (this.options.creationTicket && request.result.creationTicket !== this.options.creationTicket) {
+              fail(new LocalStorageError("authority-mismatch"));
+            } else {
+              metadata.put({ ...request.result, ...next });
+              revisions();
+            }
           };
         }
       },
@@ -132,6 +145,7 @@ export class LocalWorkspaceDatabase {
         request.onsuccess = () => {
           const row = request.result as Record<string, unknown> | undefined;
           valid = valid && !!row && row.owner === workspaceKey(this.identity) && row.version === LOCAL_SCHEMA_VERSION;
+          if (this.options.creationTicket) valid = valid && row?.creationTicket === this.options.creationTicket;
         };
         transaction.oncomplete = () => valid ? resolve() : reject(new LocalStorageError("schema-mismatch"));
         transaction.onabort = () => reject(storageError(transaction.error, "schema-mismatch"));
