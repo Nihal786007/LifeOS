@@ -36,6 +36,24 @@ export function buildFocusCompletionRecord(
   const ended = Date.parse(endedAt);
   if (!Number.isFinite(ended)) throw new Error("Focus end timestamp is invalid");
   const durationMs = getFocusElapsedMs(session, ended);
+  return focusCompletionEvent(session, endedAt, executionId, durationMs);
+}
+
+/** Local sessions require an explicit duration review, independent of wall-clock gaps. */
+export function buildConfirmedFocusCompletionRecord(
+  session: FocusActiveSession, endedAt: string, executionId: number, confirmedMs: number
+): ExecutionRecord {
+  if (!Number.isSafeInteger(confirmedMs) || confirmedMs <= 0 ||
+      !(Date.parse(endedAt) >= Date.parse(session.startedAt))) {
+    throw new Error("Review the session time before recording completion");
+  }
+  const event = focusCompletionEvent(session, endedAt, executionId, confirmedMs);
+  return { ...event, metadata: { ...event.metadata, durationEvidence: "user_confirmed" } };
+}
+
+function focusCompletionEvent(
+  session: FocusActiveSession, endedAt: string, executionId: number, durationMs: number
+): ExecutionRecord {
   if (durationMs <= 0) throw new Error("A focus session must contain focused time before it can end");
   return {
     id: executionId,
