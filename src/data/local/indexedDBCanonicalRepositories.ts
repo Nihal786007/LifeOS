@@ -19,6 +19,10 @@ import type { TaskExecutionBoundary } from "../tasks/taskExecutionBoundary";
 import type { SnapshotAuthority } from "../revisionAuthority";
 import { LocalRevisions } from "./localRevisions.ts";
 import type { Revisioned } from "./localRevisions";
+import { HabitExecutionEngine } from "../../engines/HabitExecutionEngine.ts";
+import type { LocalHabitCommand } from "../habits/asyncHabitRepository";
+import type { TaskExecutionAuthority } from "../tasks/taskExecutionBoundary";
+import { workspaceKey } from "../../workspace/workspaceIdentity.ts";
 
 const id = (row: { id: number | string }) => String(row.id);
 const goals = (db: LocalWorkspaceDatabase) => new LocalOrderedCollection<LifeGoal>(db, "life-goals", rows => collection(rows, goalValid, id), id);
@@ -82,25 +86,84 @@ export class IndexedDBPlanningRepository implements AsyncPlanningRepository {
 }
 
 export class IndexedDBHabitRepository implements AsyncHabitRepository {
+  readonly revision: LocalRevisions<HabitState>;
   private readonly db: LocalWorkspaceDatabase;
   readonly scope; private readonly habits; private readonly completions;
   constructor(db: LocalWorkspaceDatabase) {
     this.db = db;
+    this.revision = new LocalRevisions(db, "habits");
     this.habits = new LocalOrderedCollection<HabitDefinition>(db, "habit-definitions", rows => collection(rows, habitValid, id), id);
     this.completions = new LocalOrderedCollection<HabitCompletion>(db, "habit-completions", rows => collection(rows, completionValid, id), id);
     this.scope = new LocalRepositoryScope(db, ["habit-definitions", "habit-completions"]);
   }
-  private read() { return this.db.transaction<HabitState>("readonly", tx => this.habits.valuesIn(tx, habits => this.completions.valuesIn(tx, completions => {
-    const state = { habits, completions }; validateHabits(state); tx.result(state);
-  }))); }
-  initialize(onPhase?: (phase: "opening" | "migration") => void) { onPhase?.("opening"); return this.scope.read(() => this.read()); }
-  replace(state: HabitState) {
-    const snapshot = copy(state); validateHabits(snapshot);
-    return this.scope.run(() => this.db.transaction<void>("readwrite", tx => {
-      this.habits.replaceIn(tx, snapshot.habits); this.completions.replaceIn(tx, snapshot.completions);
-    }));
+  private read() { return this.db.transaction<Revisioned<HabitState>>("readonly", tx => this.revision.readIn(tx, authority =>
+    this.habits.valuesIn(tx, habits => this.completions.valuesIn(tx, completions => {
+      const data = { habits, completions };
+      validateHabits(data);
+      tx.result({ data, authority });
+    })))); }
+  async initialize(onPhase?: (phase: "opening" | "migration") => void) {
+    onPhase?.("opening");
+    return this.revision.remember(await this.scope.read(() => this.read()));
   }
-  subscribe(listener: (event: HabitRepositoryEvent) => void) { return this.scope.watch(() => this.read(), state => listener({ type: "habits", state }), error => listener({ type: "error", error })); }
+  async replace(state: HabitState, expected?: SnapshotAuthority) {
+    const snapshot = copy(state), authority = copy(expected);
+    validateHabits(snapshot);
+    const committed = await this.scope.run(() => this.db.transaction<SnapshotAuthority>("readwrite", tx =>
+      this.revision.writeIn(tx, authority, next => {
+        this.habits.replaceIn(tx, snapshot.habits);
+        this.completions.replaceIn(tx, snapshot.completions);
+        tx.result(next);
+      })));
+    this.revision.rememberUnchanged(state, snapshot, committed);
+  }
+  async executeLocal(command: LocalHabitCommand, expected: SnapshotAuthority, authority: TaskExecutionAuthority) {
+    const input = copy(command), revision = copy(expected);
+    check(validId(input.habitId) && typeof input.completed === "boolean" &&
+      typeof input.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(input.date));
+    const authorize = () => {
+      if (authority.key !== workspaceKey(this.db.identity)) throw new LocalStorageError("authority-mismatch");
+      authority.assertCurrent();
+    };
+    authorize();
+    const history = new LocalOrderedCollection<ExecutionRecord>(this.db, "execution-history",
+      rows => collection(rows, executionValid, id, true));
+    const historyRevision = new LocalRevisions<ExecutionRecord[]>(this.db, "history");
+    return this.scope.run(() => this.db.transaction<"saved" | "unchanged">("readwrite", tx =>
+      this.revision.readIn(tx, current => {
+        authorize();
+        if (!revision || revision.version !== 1 || revision.owner !== current.owner || revision.domain !== current.domain) {
+          throw new LocalStorageError("authority-mismatch");
+        }
+        if (revision.revision !== current.revision) throw new LocalStorageError("revision-conflict");
+        this.habits.valuesIn(tx, habits => this.completions.valuesIn(tx, completions => history.valuesIn(tx, records => {
+          authorize();
+          const state = { habits, completions };
+          validateHabits(state);
+          const now = new Date();
+          const nextId = (rows: { id: number }[]) => rows.reduce((next, row) => Math.max(next, row.id + 1), now.getTime());
+          const executionRecordId = nextId(records);
+          const result = input.completed
+            ? HabitExecutionEngine.completeHabit(state, { ...input, completionId: nextId(completions), executionRecordId, completedAt: now.toISOString() })
+            : HabitExecutionEngine.uncompleteHabit(state, { ...input, executionRecordId, createdAt: now.toISOString() });
+          if (result.executionRecords.length === 0) {
+            tx.result("unchanged");
+            return;
+          }
+          validateHabits(result.habitState);
+          this.revision.writeIn(tx, revision, () => historyRevision.writeIn(tx, undefined, () => {
+            authorize();
+            this.completions.replaceIn(tx, result.habitState.completions);
+            history.replaceIn(tx, [...result.executionRecords, ...records]);
+            tx.result("saved");
+          }, true));
+        })));
+      })));
+  }
+  subscribe(listener: (event: HabitRepositoryEvent) => void) {
+    return this.scope.watch(() => this.read(), snapshot => listener({ type: "habits", state: this.revision.remember(snapshot) }),
+      error => listener({ type: "error", error }));
+  }
   dispose() { this.scope.dispose(); }
 }
 

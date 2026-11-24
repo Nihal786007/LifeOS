@@ -161,6 +161,12 @@ export function HabitProvider({
   function replaceHabitState(
     nextState: HabitState
   ) {
+    if (!mountedRef.current) return;
+    const authority = habitRepository.revision?.authorityOf(habitState);
+    if (habitRepository.revision && !authority) {
+      setHabitPersistence({ phase: "error", error: "Review saved Habits before trying again." });
+      return;
+    }
     if (!hydrated) {
       const error = new Error("Habit mutations require hydrated persistence");
       setHabitPersistence({ phase: "error", error: error.message });
@@ -174,7 +180,7 @@ export function HabitProvider({
     watchBlockedAfterFailureRef.current = false;
     setHabitState(nextState);
 
-    void habitRepository.replace(nextState).then(() => {
+    void (habitRepository.revision ? habitRepository.replace(nextState, authority) : habitRepository.replace(nextState)).then(() => {
       if (!mountedRef.current || version !== replacementVersionRef.current) return;
       setHabitPersistence({ phase: "hydrated", error: null });
     }).catch((error: unknown) => {
@@ -185,6 +191,14 @@ export function HabitProvider({
       }
       const message = error instanceof Error ? error.message : String(error);
       setHabitPersistence({ phase: "error", error: message });
+      if (habitRepository.revision) {
+        void habitRepository.initialize().then(saved => {
+          if (!mountedRef.current || version !== replacementVersionRef.current) return;
+          setHabitState(saved);
+          setHabitPersistence({ phase: "error", error: message });
+        }).catch(() => undefined);
+        return;
+      }
       console.error("Habit persistence replacement failed", error);
     });
   }
@@ -218,6 +232,7 @@ export function HabitProvider({
         replaceHabitState,
       }}
     >
+      {habitRepository.revision && habitPersistence.phase === "error" && <p role="alert">{habitPersistence.error}</p>}
       {children}
     </HabitContext.Provider>
   );

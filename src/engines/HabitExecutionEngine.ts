@@ -33,7 +33,7 @@ import type {
 
 import {
   HabitEngine,
-} from "./HabitEngine";
+} from "./HabitEngine.ts";
 
 // ==========================================
 // Public Types

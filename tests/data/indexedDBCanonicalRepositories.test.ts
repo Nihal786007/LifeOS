@@ -90,8 +90,10 @@ test("workspace B cannot resolve A parents and same canonical IDs remain isolate
 test("habit definitions/completions update atomically and survive reopen", async t => {
   const { bundle: b, make } = setup(t); const state = { habits: [habit], completions: [{ id: 10, habitId: 8, date: "2026-11-23", completedAt: stamp }] };
   await b.services.habitRepository.replace(state); b.close(); const reopened = make();
-  assert.deepEqual(await reopened.services.habitRepository.initialize(), state);
-  await reopened.services.habitRepository.replace({ habits: [{ ...habit, archived: true, archivedAt: stamp }], completions: [] });
+  const saved = await reopened.services.habitRepository.initialize();
+  assert.deepEqual(saved, state);
+  await reopened.services.habitRepository.replace({ habits: [{ ...habit, archived: true, archivedAt: stamp }], completions: [] },
+    reopened.services.habitRepository.revision!.authorityOf(saved));
   assert.equal((await reopened.services.habitRepository.initialize()).habits[0].archived, true);
 });
 

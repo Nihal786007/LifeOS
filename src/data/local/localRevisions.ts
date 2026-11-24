@@ -2,7 +2,7 @@ import type { SnapshotAuthority, SnapshotRevisionAccess, RevisionDomain } from "
 import type { LocalTransaction, LocalWorkspaceDatabase } from "./localWorkspaceDatabase";
 import { workspaceKey } from "../../workspace/workspaceIdentity.ts";
 import { LocalStorageError } from "./localStorageError.ts";
-export const REVISION_DOMAINS = ["tasks", "planning", "history"] as const;
+export const REVISION_DOMAINS = ["tasks", "planning", "history", "habits"] as const;
 export const REVISION_COLLECTION = "local-revisions";
 export interface Revisioned<T> { data: T; authority: SnapshotAuthority }
 

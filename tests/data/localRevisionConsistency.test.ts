@@ -106,7 +106,7 @@ test("History clear/replace/remove are fenced while independent appends preserve
   assert.deepEqual(await r.readCurrent(), latest.filter(row => row.id !== 90));
 });
 
-test("v2-to-v3 upgrade preserves complete canonical rows across all eight ports", async t => {
+test("v2-to-current upgrade preserves complete canonical rows across all eight ports", async t => {
   const f = executionFixture(t); const b = f.make(); const owner = "local:11111111-1111-4111-8111-111111111111";
   const profile: UserProfile = { name: "Synthetic", occupation: "Test", timezone: "UTC", theme: "light", atlasPersonality: "Professional", level: 1, xp: 0 };
   const entries = [
@@ -122,10 +122,10 @@ test("v2-to-v3 upgrade preserves complete canonical rows across all eight ports"
   const raw = await f.f.native(undefined, 2, (db, tx) => {
     db.createObjectStore("metadata", { keyPath: "key" }); const records = db.createObjectStore("records", { keyPath: ["collection", "id"] }); records.createIndex("by-collection", "collection"); records.createIndex("by-domain-order", ["collection", "value.order"]);
     tx.objectStore("metadata").add({ key: "workspace", owner, version: 2 }); for (const row of entries) records.add(row);
-  }); raw.close(); await b.initialize(); assert.equal(LOCAL_SCHEMA_VERSION, 3);
+  }); raw.close(); await b.initialize(); assert.equal(LOCAL_SCHEMA_VERSION, 4);
   const upgraded = await f.f.native(); const rows = await nativeTransaction<typeof entries>(upgraded, "records", "readonly", (tx, done) => { const req = tx.objectStore("records").getAll(); req.onsuccess = () => done(req.result); });
   for (const original of entries) assert.deepEqual(rows.find(row => row.collection === original.collection && row.id === original.id), original);
-  assert.equal(rows.filter(row => row.collection === "local-revisions").length, 3);
+  assert.equal(rows.filter(row => row.collection === "local-revisions").length, 4);
   // Migrated data is never an untouched bootstrap domain. A legacy caller must
   // not gain authority to replace pre-upgrade records by omitting its revision.
   await assert.rejects(b.services.taskRepository.replace([]), conflict);

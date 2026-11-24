@@ -1,5 +1,7 @@
 import { HabitExecutionContext } from "./habitExecutionContextValue";
 import { guardWorkspaceCallbacks, useOptionalWorkspace } from "../workspace/workspaceContext";
+import { useDataServices } from "../data/DataServicesContext";
+import { useState } from "react";
 // ==========================================
 // LifeOS Habit Execution Context
 // Version: 1.0
@@ -85,11 +87,27 @@ export function HabitExecutionProvider({
   children: ReactNode;
 }) {
   const workspace = useOptionalWorkspace();
+  const { habitRepository } = useDataServices();
+  const [localError, setLocalError] = useState<string | null>(null);
   const {
     habitState,
     replaceHabitState,
   } =
     useHabits();
+
+  function executeLocal(habitId: number, date: string, completed: boolean) {
+    if (workspace?.identity.kind !== "local" || !habitRepository.executeLocal) return false;
+    const expected = habitRepository.revision?.authorityOf(habitState);
+    if (!expected) {
+      setLocalError("Review saved Habits before trying again.");
+      return true;
+    }
+    setLocalError(null);
+    void habitRepository.executeLocal({ habitId, date, completed }, expected, workspace).catch(() => {
+      if (workspace.isCurrent()) setLocalError("Habit update was not confirmed. Review saved Habits before trying again.");
+    });
+    return true;
+  }
 
   // ========================================
   // Definition Mutations
@@ -240,6 +258,7 @@ export function HabitExecutionProvider({
     habitId: number,
     date: string
   ) {
+    if (executeLocal(habitId, date, true)) return;
     const timestamp =
       now();
 
@@ -287,6 +306,7 @@ export function HabitExecutionProvider({
     habitId: number,
     date: string
   ) {
+    if (executeLocal(habitId, date, false)) return;
     const result =
       HabitExecutionEngine.uncompleteHabit(
         habitState,
@@ -365,6 +385,7 @@ export function HabitExecutionProvider({
         toggleHabit,
       })}
     >
+      {localError && <p role="alert">{localError}</p>}
       {children}
     </HabitExecutionContext.Provider>
   );
