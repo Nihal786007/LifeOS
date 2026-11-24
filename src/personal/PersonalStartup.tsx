@@ -1,21 +1,33 @@
 import { useEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { ComponentType } from "react";
 import Button from "../components/ui/Button";
-import type { PersonalRegistry, PersonalSelection, PersonalWorkspace } from "./personalRegistry";
+import type { PersonalRegistry, PersonalSelection, PersonalWorkspace, VerifiedCandidate } from "./personalRegistry";
 import { LocalStorageError } from "../data/local/localStorageError";
+import { PersonalRestore } from "./PersonalRestore";
 
 interface Props {
   registry: PersonalRegistry;
-  renderWorkspace(workspace: PersonalWorkspace, selected: PersonalSelection): ReactNode;
-  restore?: ReactNode;
+  workspaceView: ComponentType<PersonalWorkspaceViewProps>;
+}
+export interface PersonalWorkspaceViewProps {
+  registry: PersonalRegistry;
+  workspace: PersonalWorkspace;
+  selected: PersonalSelection;
+  controls: PersonalSwitchControls;
+}
+export interface PersonalSwitchControls {
+  activate(candidate: VerifiedCandidate): Promise<void>;
+  previous(): Promise<void>;
 }
 
 type View = { phase: "loading" } | { phase: "error"; message: string } | { phase: "ready"; result: PersonalSelection };
 
-export function PersonalStartup({ registry, renderWorkspace, restore }: Props) {
+export function PersonalStartup({ registry, workspaceView: WorkspaceView }: Props) {
   const [view, setView] = useState<View>({ phase: "loading" });
   const [attempt, setAttempt] = useState({ index: 0, fresh: false });
   const opened = useRef<PersonalWorkspace | null>(null);
+  const switching = useRef(false);
+  const [switchingUi, setSwitchingUi] = useState(false);
 
   useEffect(() => {
     let current = true;
@@ -40,7 +52,61 @@ export function PersonalStartup({ registry, renderWorkspace, restore }: Props) {
     setAttempt(previous => ({ index: previous.index + 1, fresh }));
   }
 
-  if (view.phase === "ready" && view.result.workspace) return renderWorkspace(view.result.workspace, view.result);
+  useEffect(() => {
+    if (view.phase !== "ready") return;
+    let active = true;
+    const checkSelection = () => {
+      if (switching.current) return;
+      void registry.read().then(current => {
+        if (active && !switching.current && current.revision !== view.result.selection.revision) {
+          setView({ phase: "loading" });
+          setAttempt(previous => ({ index: previous.index + 1, fresh: false }));
+        }
+      }).catch(() => {
+        if (active && !switching.current) {
+          opened.current?.close();
+          opened.current = null;
+          setView({ phase: "error", message: "The saved workspace selection could not be checked." });
+        }
+      });
+    };
+    const stop = registry.watch(checkSelection);
+    window.addEventListener("focus", checkSelection);
+    document.addEventListener("visibilitychange", checkSelection);
+    checkSelection();
+    return () => {
+      active = false;
+      stop();
+      window.removeEventListener("focus", checkSelection);
+      document.removeEventListener("visibilitychange", checkSelection);
+    };
+  }, [registry, view, switchingUi]);
+
+  async function switchWorkspace(action: (drain: () => Promise<void>) => Promise<unknown>) {
+    if (switching.current || view.phase !== "ready") throw new LocalStorageError("revision-conflict");
+    switching.current = true;
+    setSwitchingUi(true);
+    try {
+      const bundle = view.result.workspace;
+      await action(async () => { await bundle?.settle(); });
+      load(false);
+    } finally {
+      switching.current = false;
+      setSwitchingUi(false);
+    }
+  }
+  const controls: PersonalSwitchControls = {
+    activate: candidate => switchWorkspace(drain => registry.activate(candidate, drain)),
+    previous: () => switchWorkspace(drain => {
+      if (view.phase !== "ready") throw new LocalStorageError("revision-conflict");
+      return registry.usePrevious(view.result.selection, drain);
+    }),
+  };
+
+  if (view.phase === "ready" && view.result.workspace) return <>
+    {switchingUi && <p role="status" className="px-4 py-2">Switching workspace…</p>}
+    <div inert={switchingUi}><WorkspaceView registry={registry} workspace={view.result.workspace} selected={view.result} controls={controls} /></div>
+  </>;
 
   return <main className="bg-lifeos-app min-h-dvh px-4 py-12 text-lifeos-text">
     <section className="lifeos-surface-panel mx-auto max-w-xl space-y-5 p-6 sm:p-8">
@@ -54,8 +120,9 @@ export function PersonalStartup({ registry, renderWorkspace, restore }: Props) {
         <p>Use LifeOS on this device without an account or AI setup.</p>
         <div className="flex flex-wrap gap-3">
           <Button onClick={() => load(true)}>Start fresh</Button>
-          {restore ?? <Button disabled variant="secondary">Restore a backup</Button>}
         </div>
+        {switchingUi && <p role="status">Switching workspace…</p>}
+        <div inert={switchingUi}><PersonalRestore registry={registry} selection={view.result.selection} controls={controls} /></div>
       </>}
     </section>
   </main>;

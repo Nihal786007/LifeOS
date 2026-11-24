@@ -2,10 +2,12 @@ import { openLocalConnection } from "../data/local/indexedDBConnection.ts";
 import { LocalStorageError, storageError } from "../data/local/localStorageError.ts";
 import { createLocalDataServices } from "../data/local/createLocalDataServices.ts";
 import { localWorkspaceIdentity } from "../workspace/workspaceIdentity.ts";
+import { restoreWorkspaceCandidate } from "../data/recovery/restoreWorkspaceCandidate.ts";
 
 const REGISTRY = "lifeos-personal-selection-v1";
 const STORE = "selection";
 const KEY = "current";
+const CHANGE = "lifeos-personal-selection-change-v1";
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 export type Selection = {
   version: 1;
@@ -17,6 +19,7 @@ export type Selection = {
 
 export type PersonalWorkspace = ReturnType<typeof createLocalDataServices>;
 export type PersonalSelection = { selection: Selection; workspace: PersonalWorkspace | null };
+export type VerifiedCandidate = Awaited<ReturnType<typeof restoreWorkspaceCandidate>>;
 function validId(value: unknown): value is string { return typeof value === "string" && UUID.test(value); }
 
 function validate(value: unknown): Selection {
@@ -34,6 +37,8 @@ function validate(value: unknown): Selection {
 /** One durable selector row. Workspace data remain in their canonical databases. */
 export class PersonalRegistry {
   private readonly getFactory: () => IDBFactory;
+  private readonly candidates = new WeakMap<VerifiedCandidate, { id: string; expected: Selection }>();
+  private readonly listeners = new Set<() => void>();
 
   constructor(factory?: IDBFactory) {
     this.getFactory = () => {
@@ -86,6 +91,32 @@ export class PersonalRegistry {
 
   read() { return this.access(); }
 
+  watch(listener: () => void) {
+    this.listeners.add(listener);
+    let channel: BroadcastChannel | undefined;
+    try { channel = new BroadcastChannel(CHANGE); channel.addEventListener("message", listener); }
+    catch { /* Foreground and focus checks cover unavailable broadcast. */ }
+    return () => { this.listeners.delete(listener); channel?.close(); };
+  }
+
+  private publish() {
+    for (const listener of this.listeners) {
+      try { listener(); } catch { /* Selection is already committed. */ }
+    }
+    try {
+      const channel = new BroadcastChannel(CHANGE);
+      channel.postMessage("check");
+      channel.close();
+    } catch { /* Foreground checks remain available. */ }
+  }
+
+  private matches(current: Selection, expected: Selection) {
+    if (current.revision !== expected.revision || current.active !== expected.active ||
+        current.previous !== expected.previous || current.creating || expected.creating) {
+      throw new LocalStorageError("revision-conflict");
+    }
+  }
+
   private async open(selection: Selection): Promise<PersonalSelection> {
     if (!selection.active) return { selection, workspace: null };
     const workspace = createLocalDataServices(localWorkspaceIdentity(selection.active), {
@@ -114,6 +145,7 @@ export class PersonalRegistry {
             current.creating.ticket !== reserved.ticket) throw new LocalStorageError("revision-conflict");
         return { ...current, revision: current.revision + 1, active: reserved.id, creating: null };
       });
+      this.publish();
       return { selection: committed, workspace };
     } catch (error) {
       workspace.close();
@@ -126,10 +158,57 @@ export class PersonalRegistry {
       if (current.active || current.creating) return current;
       return { ...current, revision: current.revision + 1, creating: { id: crypto.randomUUID(), ticket: crypto.randomUUID() } };
     });
-    return this.finishCreation(selected);
+    return this.resolveSelection(selected);
   }
 
-  async reopen(): Promise<PersonalSelection> {
-    return this.finishCreation(await this.read());
+  private async resolveSelection(selection: Selection): Promise<PersonalSelection> {
+    const result = await this.finishCreation(selection);
+    try {
+      this.matches(await this.read(), result.selection);
+      return result;
+    } catch (error) {
+      result.workspace?.close();
+      throw error;
+    }
+  }
+
+  async reopen() { return this.resolveSelection(await this.read()); }
+
+  async prepareRestore(archive: string, expected: Selection, signal?: AbortSignal) {
+    this.matches(await this.read(), expected);
+    const key = "local:" + (expected.active ?? crypto.randomUUID());
+    const candidate = await restoreWorkspaceCandidate(archive, { key, assertCurrent: () => signal?.throwIfAborted() },
+      { factory: this.getFactory() });
+    signal?.throwIfAborted();
+    this.matches(await this.read(), expected);
+    if (candidate.identity.kind !== "local") throw new LocalStorageError("authority-mismatch");
+    this.candidates.set(candidate, { id: candidate.identity.workspaceId, expected: structuredClone(expected) });
+    return candidate;
+  }
+
+  private async select(id: string, expected: Selection, drain: () => Promise<void>) {
+    this.matches(await this.read(), expected);
+    await drain();
+    const target = await this.open({ ...expected, active: id, previous: expected.active });
+    target.workspace?.close();
+    const result = await this.access(current => {
+      this.matches(current, expected);
+      return { ...current, active: id, previous: current.active, revision: current.revision + 1 };
+    });
+    this.publish();
+    return result;
+  }
+
+  async activate(candidate: VerifiedCandidate, drain: () => Promise<void>) {
+    const verified = this.candidates.get(candidate);
+    if (!verified) throw new LocalStorageError("authority-mismatch");
+    const selection = await this.select(verified.id, verified.expected, drain);
+    this.candidates.delete(candidate);
+    return selection;
+  }
+
+  async usePrevious(expected: Selection, drain: () => Promise<void>) {
+    if (!expected.previous) throw new LocalStorageError("invalid-record");
+    return this.select(expected.previous, expected, drain);
   }
 }

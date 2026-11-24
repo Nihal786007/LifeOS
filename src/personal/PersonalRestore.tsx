@@ -1,0 +1,94 @@
+import { useEffect, useRef, useState } from "react";
+import Button from "../components/ui/Button";
+import { MAX_ARCHIVE_BYTES, parseWorkspaceArchive } from "../data/recovery/workspaceArchive";
+import { MAX_PROTECTED_ARCHIVE_BYTES, unlockWorkspaceArchive } from "../data/recovery/protectedWorkspaceArchive";
+import type { PersonalRegistry, Selection, VerifiedCandidate } from "./personalRegistry";
+import type { PersonalSwitchControls } from "./PersonalStartup";
+
+export function PersonalRestore({ registry, selection, controls }: {
+  registry: PersonalRegistry; selection: Selection; controls: PersonalSwitchControls;
+}) {
+  const [mode, setMode] = useState<"protected" | "plain">("protected");
+  const [candidate, setCandidate] = useState<VerifiedCandidate | null>(null);
+  const [returnConfirm, setReturnConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const password = useRef<HTMLInputElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const operation = useRef<AbortController | null>(null);
+  useEffect(() => () => operation.current?.abort(), []);
+
+  async function inspect() {
+    const file = input.current?.files?.[0];
+    if (!file || operation.current) return;
+    setError(null);
+    setCandidate(null);
+    const controller = new AbortController();
+    operation.current = controller;
+    const secret = password.current?.value ?? "";
+    if (password.current) password.current.value = "";
+    setBusy(true);
+    try {
+      if (file.size > (mode === "protected" ? MAX_PROTECTED_ARCHIVE_BYTES : MAX_ARCHIVE_BYTES)) {
+        throw Error("Archive exceeds the supported file size.");
+      }
+      const text = await file.text();
+      controller.signal.throwIfAborted();
+      const archive = mode === "protected" ? await unlockWorkspaceArchive(text, secret, controller.signal) : text;
+      if (mode === "plain") await parseWorkspaceArchive(archive);
+      controller.signal.throwIfAborted();
+      const verified = await registry.prepareRestore(archive, selection, controller.signal);
+      if (!controller.signal.aborted) setCandidate(verified);
+    } catch {
+      if (!controller.signal.aborted) setError(mode === "protected"
+        ? "Could not verify this protected backup. Check the password, file and current workspace."
+        : "Could not verify this unencrypted archive. Check the file and current workspace.");
+    } finally {
+      operation.current = null;
+      if (!controller.signal.aborted) setBusy(false);
+    }
+  }
+
+  async function switchTo(next: () => Promise<void>) {
+    if (operation.current) return;
+    const controller = new AbortController();
+    operation.current = controller;
+    setBusy(true);
+    setError(null);
+    try { await next(); }
+    catch {
+      if (!controller.signal.aborted) setError("Could not switch workspaces. Reopen the current workspace and review saved changes.");
+    } finally {
+      operation.current = null;
+      if (!controller.signal.aborted) setBusy(false);
+    }
+  }
+
+  return <section className="mt-5 space-y-3 border-t border-lifeos-divider pt-4">
+    <h2 className="text-lg font-bold">Restore a backup</h2>
+    <p className="text-sm text-lifeos-text-secondary">LifeOS restores into a separate workspace. You choose whether to open it.</p>
+    <form className="space-y-3" onSubmit={event => { event.preventDefault(); void inspect(); }}>
+      <label className="block">Backup type<select className="lifeos-input mt-1 block w-full" value={mode} disabled={busy}
+        onChange={event => { setMode(event.target.value === "plain" ? "plain" : "protected"); setCandidate(null); setError(null); }}>
+        <option value="protected">Protected backup</option><option value="plain">Unencrypted archive</option>
+      </select></label>
+      <label className="block">Backup file<input ref={input} type="file" accept=".lifeos,.json,application/json"
+        className="mt-1 block w-full text-sm" required disabled={busy} onChange={() => setCandidate(null)} /></label>
+      {mode === "protected" && <label className="block">Restore password<input type="password" ref={password}
+        autoComplete="off" className="lifeos-input mt-1 block w-full" maxLength={1024} required disabled={busy} /></label>}
+      <Button type="submit" disabled={busy}>Inspect backup</Button>
+    </form>
+    {busy && <p role="status">Checking or opening your workspace…</p>}
+    {error && <p role="alert">{error}</p>}
+    {candidate && <div className="space-y-2 rounded-xl border border-lifeos-border p-4">
+      <p role="status" className="font-semibold">Restored workspace verified</p>
+      <p>{candidate.inventory.tasks} tasks · {candidate.inventory["life-goals"]} goals · {candidate.inventory.captures} captures</p>
+      {selection.active && <p className="text-sm">Your current workspace will remain saved. You can return to it.</p>}
+      <Button disabled={busy} onClick={() => void switchTo(() => controls.activate(candidate))}>Open restored workspace</Button>
+    </div>}
+    {selection.previous && (returnConfirm
+      ? <div className="flex flex-wrap gap-2"><Button disabled={busy} onClick={() => void switchTo(controls.previous)}>Confirm return</Button>
+          <Button variant="secondary" disabled={busy} onClick={() => setReturnConfirm(false)}>Cancel</Button></div>
+      : <Button variant="secondary" disabled={busy} onClick={() => setReturnConfirm(true)}>Return to previous workspace</Button>)}
+  </section>;
+}

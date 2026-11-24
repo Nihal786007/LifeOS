@@ -47,3 +47,21 @@ Abort suppresses output after asynchronous work, since Web Crypto itself
 does not offer cancellation. JavaScript strings cannot be reliably wiped.
 The user needs the password to recover the file. This protection applies
 to the portable file. The active IndexedDB workspace remains browser data.
+
+## Restore and selection
+
+Restore uses a protected file by default. A user may explicitly select the
+legacy plaintext reader. Candidate verification produces an in-memory handle
+bound to the selector revision the user reviewed. Only a live handle can
+activate that candidate. Activation waits for queued writes in the departing
+tab, reopens the candidate using its exact database, and changes the selector
+in one compare-and-swap transaction. The previous workspace stays saved and
+returning performs the same revision and readiness checks.
+
+Reload either sees the old committed selector or the new one. It never mounts
+an incomplete candidate. Unconfirmed candidates remain separate and are not
+auto-adopted after reload. Other open tabs use a broadcast hint and foreground
+checks to reload the committed selector and retire their old providers. An old
+tab can finish a write in its old database. It cannot gain authority in the new
+one. This is not a cross-database transaction. Restored running/paused Focus
+sessions review uncertain time, and archived receipts do not replay.
