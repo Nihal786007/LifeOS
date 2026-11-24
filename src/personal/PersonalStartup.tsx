@@ -117,7 +117,7 @@ export function PersonalStartup({ registry, workspaceView: WorkspaceView }: Prop
         <Button onClick={() => load(false)}>Retry opening workspace</Button>
       </>}
       {view.phase === "ready" && <>
-        <p>Use LifeOS on this device without an account or AI setup.</p>
+        <p>Keep your goals, tasks and habits together. Your workspace saves in this browser.</p>
         <div className="flex flex-wrap gap-3">
           <Button onClick={() => load(true)}>Start fresh</Button>
         </div>

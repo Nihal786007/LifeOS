@@ -67,7 +67,7 @@ export default function AppShell({ currentPage, setCurrentPage, navigationOpen, 
               true
             )
           }
-          className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-700 bg-slate-900 text-slate-200 transition hover:border-cyan-400/40 hover:text-cyan-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+          className={personalNavigation ? "lifeos-icon-button" : "flex h-10 w-10 items-center justify-center rounded-xl border border-slate-700 bg-slate-900 text-slate-200 transition hover:border-cyan-400/40 hover:text-cyan-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"}
         >
           <FaBars />
         </button>
@@ -77,9 +77,9 @@ export default function AppShell({ currentPage, setCurrentPage, navigationOpen, 
             LifeOS
           </p>
 
-          <p className="truncate text-sm font-semibold text-white">
+          <p className={`truncate text-sm font-semibold ${personalNavigation ? "text-lifeos-text" : "text-white"}`}>
             {
-              PAGE_TITLES[
+              personalNavigation && currentPage === "atlas" ? "ATLAS brief" : PAGE_TITLES[
                 currentPage
               ] ?? "LifeOS"
             }
@@ -98,7 +98,9 @@ export default function AppShell({ currentPage, setCurrentPage, navigationOpen, 
               false
             );
           }}
-          className="mr-12 rounded-xl border border-cyan-500/20 bg-cyan-500/10 px-3 py-2 text-[10px] font-black uppercase tracking-[0.16em] text-cyan-300 transition hover:border-cyan-400/40 hover:bg-cyan-500/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+          className={personalNavigation
+            ? "lifeos-icon-button px-3 text-xs font-bold"
+            : "mr-12 rounded-xl border border-cyan-500/20 bg-cyan-500/10 px-3 py-2 text-[10px] font-black uppercase tracking-[0.16em] text-cyan-300 transition hover:border-cyan-400/40 hover:bg-cyan-500/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"}
         >
           ATLAS
         </button>

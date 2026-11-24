@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { lazy, Suspense, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import AppShell from "../components/AppShell";
 import Button from "../components/ui/Button";
@@ -9,9 +9,6 @@ import DailyCommandCenter from "../dashboard/DailyCommandCenter";
 import Planning from "../pages/Planning";
 import Tasks from "../pages/Tasks";
 import Habits from "../pages/Habits";
-import Statistics from "../pages/Statistics";
-import Reviews from "../pages/Reviews";
-import { LocalFocusApplication } from "../focus/LocalFocusApplication";
 import { AtlasAIOrchestrator } from "../atlas/orchestration/AtlasAIOrchestrator";
 import { useApp } from "../context/AppContext";
 import { useDataServices } from "../data/DataServicesContext";
@@ -21,7 +18,12 @@ import type { PersonalWorkspace } from "./personalRegistry";
 import { PersonalMorningBrief } from "./PersonalMorningBrief";
 
 const deterministicAtlas = new AtlasAIOrchestrator(null);
+const Statistics = lazy(() => import("../pages/Statistics"));
+const Reviews = lazy(() => import("../pages/Reviews"));
+const LocalFocusApplication = lazy(() => import("../focus/LocalFocusApplication")
+  .then(module => ({ default: module.LocalFocusApplication })));
 const pages = new Set(["dashboard", "planning", "tasks", "habits", "statistics", "reviews", "settings", "atlas", "focus"]);
+const loadingPage = <p role="status" className="p-4 text-lifeos-text-secondary">Opening page…</p>;
 
 function LocalPreferences({ recovery }: { recovery?: ReactNode }) {
   const { profile } = useApp();
@@ -87,9 +89,11 @@ export function PersonalApplication({ workspace, recovery }: {
     mainContentRef.current?.scrollTo({ top: 0 });
   }
   if (page === "focus") {
-    return <LocalFocusApplication focus={workspace.focus} orchestrator={deterministicAtlas}
-      initialTaskId={focusTask} onContinue={() => navigate("focus")}
-      onExit={() => { setFocusTask(undefined); navigate("dashboard"); }} />;
+    return <Suspense fallback={loadingPage}>
+      <LocalFocusApplication focus={workspace.focus} orchestrator={deterministicAtlas}
+        initialTaskId={focusTask} onContinue={() => navigate("focus")}
+        onExit={() => { setFocusTask(undefined); navigate("dashboard"); }} />
+    </Suspense>;
   }
   return <AppShell personalNavigation currentPage={page} setCurrentPage={navigate}
     navigationOpen={open} setNavigationOpen={setOpen} mainContentRef={mainContentRef}
@@ -101,8 +105,10 @@ export function PersonalApplication({ workspace, recovery }: {
     {page === "planning" && <Planning onNavigate={navigate} />}
     {page === "tasks" && <Tasks />}
     {page === "habits" && <Habits />}
-    {page === "statistics" && <Statistics />}
-    {page === "reviews" && <Reviews local onCreateLifeGoal={() => navigate("planning")} />}
+    <Suspense fallback={loadingPage}>
+      {page === "statistics" && <Statistics />}
+      {page === "reviews" && <Reviews local onCreateLifeGoal={() => navigate("planning")} />}
+    </Suspense>
     {page === "settings" && <LocalPreferences recovery={recovery} />}
     {page === "atlas" && <PersonalMorningBrief orchestrator={deterministicAtlas} navigate={navigate} />}
   </AppShell>;
