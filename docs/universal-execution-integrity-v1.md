@@ -5,18 +5,32 @@ No public mode, cloud configuration, personal-data migration or deployment.
 
 ## Stage A — actual mutation/failure matrix
 
-| Operation | Authoritative records / write order | Failure window / possible inconsistency | Current detection | Safe repair / required test |
-| --- | --- | --- | --- | --- |
-| Task complete | PlanningExecutionContext → ExecutionCoordinator → ExecutionService → ExecutionKernel; Kernel appends optimistic History first; applyState separately replaces Planning then Tasks | History/XP can commit while Task remains incomplete; Planning can commit without Task | Per-port errors, no cross-domain operation evidence | No guessed rollback or fabricated event. Atomic fresh-read Task/Planning/History commit; abort-after-request tests |
-| Task reopen | Same path; task_uncompleted and automatic parent reversal events | Incomplete Task, completed parent or missing reversal History | Same per-port limitation | Cover with the same atomic Task desired-state boundary; reopen/recomplete anti-farming tests |
-| Goal-linked Task | Relationship snapshot captured before mutation; PlanningKernel derives Weekly → Monthly → Goal progress; PlanningTransitionEngine creates parent events; XPAutomationEngine uses History type/entity keys | Parent flags/events/XP and Task can disagree after independent commits | Canonical reads expose values but cannot infer the original intent | Commit computed states and exact engine records together; final-child/cascade tests |
-| Explicit parent completion/deletion | Existing coordinator/Kernel plus separate full snapshots | Larger cascade may split across ports | No durable command identity | Outside first slice; retain existing behavior, no automatic repair; future parent-command work |
-| Habit completion/reversal | HabitExecutionEngine → optimistic Habit replacement → History append, separate native transactions | Completion and History/XP can disagree | Habit and History persistence errors separately | Separate future Habit unit of work; demonstrate boundary without claiming atomicity |
-| Focus completion | buildFocusCompletionRecord → appendConfirmed; zero XP, session-ID lookup plus realm-local inFlight; active timer state separate from History | Confirmation can be lost; competing realms may append the same session; timer cleanup separate | Existing session-ID read and confirmed History receipt | Read-only session reconciliation; no automatic replay. Existing Focus tests retained; cross-tab exactly-once excluded |
-| History append/delete | Existing repository append/remove/clear commits one History collection transaction; duplicate numeric execution IDs are supported; remove(id) removes all matching occurrences | Changes XP legitimately; numeric IDs alone do not identify one unique occurrence | History status/current read; XP is derived sum | Preserve semantics; never infer global event identity from Date.now(); deletion/XP tests |
-| Captures | AppContext optimistic cache → exact insert/delete → native commit | Failed optimistic view may differ until reload, but a Capture transaction does not split domains | Promise rejection and Capture persistence status | Read authoritative exact ID; no reset or guessed restore; existing storage tests |
-| ATLAS mutation | Permission/reference/fingerprint checks → canonical adapter acceptance → separately persisted audit | Acceptance is not durable mutation; audit can fail independently; post-dispatch exception is unknown | Existing truthful outcome and receipt types, no durable replay journal | Do not expand ATLAS permissions or treat payload fingerprints as recovery IDs; keep all existing tests |
-| Workspace retirement/restart | WorkspaceLifetime and repository-generation guards stop stale callbacks; dispatched transactions may finish only in original database | Old callback must not dispatch against a later A or B; restart has no original command intent | Identity fences, owner metadata, per-port hydration | Assert scope before dispatch and inside native work; durable receipt plus authoritative reopen; no cross-account recovery |
+| Operation | Authoritative records | Write order at starting base | Failure window | Possible inconsistency | Current detection | Safe repair | Required test |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Task complete | Tasks, Planning, History; XP derived | ExecutionService → Kernel optimistic History → Planning replace → Task replace | Between independent transactions | History/XP without completed Task or matching Planning | Per-port errors only | Atomic fresh-read unit, never fabricated compensation | Abort after successful requests |
+| Task reopen | Tasks, Planning, History | Same coordinator/Kernel path, then snapshots | Reversal commits can split | Incomplete Task with completed parents/missing reversal events | Per-port errors only | Same atomic desired-state unit | Reopen/recomplete anti-farming |
+| Goal-linked Task | Task relationship snapshot; Weekly/Monthly/Goal flags and events | Snapshot → PlanningKernel → transition events → XPAutomationEngine → History → independent domain writes | Any inter-domain gap | Parent events/progress/XP disagree with Task | Reads expose values but not original intent | Commit exact existing-engine result together | Last-child completion cascade |
+| Explicit parent operations | Parent, children, History | Coordinator/Kernel → independent snapshots | Larger cascade split | Some children/parents/events updated | No durable command identity | Separate future parent-command work; no guessed repair | Future parent interruption proof |
+| Habit complete/reverse | Definitions, dated completions, History | HabitExecutionEngine → Habit replace → History append | Between Habit/History commits | Completion without matching event or reverse | Separate persistence errors | Future Habit unit; preserve originals | Successful reopen only in this sprint |
+| Focus completion | History; active timer separately stored | Session lookup/inFlight → appendConfirmed → timer cleanup | Lost acknowledgement; separate timer cleanup | Duplicate session across realms or stale timer | Session-ID lookup, confirmed History receipt | Read-only lookup; no blind replay | Reopen zero-XP ledger, no cross-tab claim |
+| History append/delete | History occurrences; XP derived | Optimistic service snapshot → one repository transaction | Before native completion | Cache differs from persisted events; IDs nonunique | Status/current read | Preserve exact remove-all-matching-ID semantics | Delete/reopen, no event resurrection |
+| Captures | Exact Capture row | Optimistic cache → insert/delete native transaction | Before native commit | Optimistic cache differs until reread | Promise rejection/status | Read exact authoritative ID; no guessed restore | Existing rollback/exact-target tests |
+| ATLAS mutation | Canonical adapter state, separate audit | Permission/reference/fingerprint → adapter → audit | Post-dispatch/audit failure | Accepted operation with unknown persistence or unconfirmed audit | Existing outcome/receipt contracts | Retain no-replay policy and approval boundary | Existing permission/receipt suites |
+| Workspace/restart | Scoped repositories and owner metadata | Lifetime/generation guard → original DB dispatch → callbacks | Retirement or acknowledgement loss | Stale callback or unrecognized earlier commit | Scope fencing/per-port hydration | Receipt lookup in same owner; no reset | Mounted pending A → B → A, restart |
+
+At the starting base, Task/parent/Habit methods return after in-memory acceptance,
+not a shared durable boundary. Task creation explicitly reports canonical acceptance.
+History append/remove return optimistic snapshots; appendConfirmed awaits its
+repository promise and validates its result. Capture methods await insert/delete
+but update the cache first. Focus awaits confirmed History only. ATLAS keeps
+canonical acceptance, operation outcome and audit persistence distinct.
+
+Risk classification: split-domain execution is a **demonstrable risk/contract
+limitation**; coalesced optimistic filters hiding a committed view became a
+**confirmed defect**, reproduced and fixed in Stage B. Numeric ID ambiguity and
+independent audit persistence are **contract limitations**. Actual termination,
+power loss, suspension and eviction are **unknown without real-browser/device
+testing**. No real personal-data incident is inferred from these synthetic proofs.
 
 Confirmed source defect/contract limitation: trusted UI execution currently accepts
 in-memory changes before multiple independent transactions settle. This is a
@@ -96,8 +110,10 @@ no Task text, approval fingerprints or private payloads. Receipt retention is
 currently indefinite; safe compaction is future work. They are historical commit
 facts, not a promise that an authorized later reversal/deletion never occurred.
 
-Factory settle waits for covered executions plus queued port writes. A typed
-failed/unknown execution outcome remains visible in execution status; settle is
-not itself an execution success receipt. Callers must inspect execute()'s result.
+Stage B factory settle waited for covered executions plus queued port writes but
+was not itself an execution success receipt. Stage C tightens the existing Task
+and factory persistence barriers: they wait for execution and reject failed/unknown
+outcomes. Authoritative Task reads wait for execution but can still inspect prior
+saved data after failure. Callers inspect execute()'s typed receipt/status for details.
 Closing can allow an already-dispatched transaction to commit to A; it cannot
 redirect that transaction or its status subscriptions into B.

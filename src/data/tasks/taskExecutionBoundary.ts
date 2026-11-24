@@ -15,4 +15,6 @@ export interface TaskExecutionBoundary {
   reconcile(command: TaskExecutionCommand, authority: TaskExecutionAuthority): Promise<TaskExecutionOutcome | { status: "not-recorded" }>;
   getStatus(): TaskExecutionStatus;
   subscribe(listener: () => void): () => void;
+  /** Completion barrier only; inspect execute/status for the operation's result. */
+  settle(): Promise<void>;
 }

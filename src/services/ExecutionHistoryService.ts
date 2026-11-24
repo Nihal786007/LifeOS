@@ -15,8 +15,9 @@
 // - Notify read models when history changes
 //
 // IMPORTANT:
-// This service is the ONLY persistent writer
-// for execution history.
+// App-facing ledger mutations use this service/repository boundary.
+// The trusted local Task unit of work also commits these same canonical
+// records atomically with Task/Planning state; it adds no second XP ledger.
 // ==========================================
 
 import type { ExecutionRecord } from "../shared/execution";

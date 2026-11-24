@@ -14,7 +14,7 @@ import { LocalWorkspaceDatabase } from "./localWorkspaceDatabase.ts";
 import { LocalOrderedCollection, LocalRepositoryScope } from "./localRepositorySupport.ts";
 import { check, copy, collection, taskValid, goalValid, monthValid, weekValid, habitValid, completionValid,
   executionValid, profileValid, notificationValid, validatePlanning, validateHabits, validateMemory, validId } from "./localRecordValidation.ts";
-import { storageError } from "./localStorageError.ts";
+import { LocalStorageError, storageError } from "./localStorageError.ts";
 import type { TaskExecutionBoundary } from "../tasks/taskExecutionBoundary";
 
 const id = (row: { id: number | string }) => String(row.id);
@@ -36,8 +36,13 @@ export class IndexedDBTaskRepository implements AsyncTaskRepository {
     check(rows.every(row => row.weeklyTargetId === undefined || parents.some(parent => parent.id === row.weeklyTargetId))); tx.result(rows);
   }))); }
   initialize(onPhase?: (phase: "opening" | "migration") => void) { onPhase?.("opening"); return this.readCurrent(); }
-  readCurrent() { return this.scope.read(() => this.read()); }
-  waitForPersistence() { return this.scope.flush(); }
+  async readCurrent() { await this.execution?.settle(); return this.scope.read(() => this.read()); }
+  async waitForPersistence() {
+    await this.execution?.settle();
+    const phase = this.execution?.getStatus().phase;
+    if (phase === "failed" || phase === "unknown") throw new LocalStorageError("transaction-failed");
+    await this.scope.flush();
+  }
   replace(rows: Task[]) {
     const snapshot = copy(rows); collection(snapshot, taskValid, id);
     return this.scope.run(() => this.db.transaction<void>("readwrite", tx => weeks(this.db).valuesIn(tx, parents => {

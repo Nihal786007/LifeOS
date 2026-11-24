@@ -28,7 +28,7 @@ export function createLocalDataServices(identity: WorkspaceIdentity, options: Lo
     services, database,
     initialize: async () => { await Promise.all(Object.values(services).map(port => port.initialize())); },
     /** Barrier for queued local writes only, never cloud sync or a multi-domain transaction. */
-    settle: async () => { await execution.settle(); await Promise.all(ports.map(port => port.scope.flush())); },
+    settle: async () => { await taskRepository.waitForPersistence(); await Promise.all(ports.map(port => port.scope.flush())); },
     close: () => { execution.dispose(); for (const port of ports) port.dispose(); captureRepository.dispose(); database.close(); },
   };
 }
