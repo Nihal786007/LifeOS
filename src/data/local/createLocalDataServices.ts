@@ -11,7 +11,7 @@ import { IndexedDBTaskRepository, IndexedDBPlanningRepository, IndexedDBHabitRep
 export function createLocalDataServices(identity: WorkspaceIdentity, options: LocalDatabaseOptions = {}) {
   const database = new LocalWorkspaceDatabase(identity, options);
   const execution = new LocalTaskExecution(database, async () => {
-    await Promise.all([taskRepository.scope.flush(), planningRepository.scope.flush(), executionHistoryRepository.scope.flush()]);
+    await Promise.all([taskRepository.scope.read(async () => undefined), planningRepository.scope.read(async () => undefined), executionHistoryRepository.scope.read(async () => undefined)]);
   });
   const taskRepository = new IndexedDBTaskRepository(database, execution);
   const planningRepository = new IndexedDBPlanningRepository(database);
@@ -24,11 +24,14 @@ export function createLocalDataServices(identity: WorkspaceIdentity, options: Lo
   const services: DataServices = { taskRepository, planningRepository, habitRepository, executionHistoryRepository,
     profileRepository, atlasMemoryRepository, notificationStateRepository, captureRepository };
   const ports = [taskRepository, planningRepository, habitRepository, executionHistoryRepository, profileRepository, atlasMemoryRepository, notificationStateRepository];
+  const stopCommit = execution.subscribe(() => { if (execution.getStatus().phase === "saved") {
+    taskRepository.scope.acknowledgeRevisionConflict(); planningRepository.scope.acknowledgeRevisionConflict(); executionHistoryRepository.scope.acknowledgeRevisionConflict();
+  } });
   return {
     services, database,
     initialize: async () => { await Promise.all(Object.values(services).map(port => port.initialize())); },
     /** Barrier for queued local writes only, never cloud sync or a multi-domain transaction. */
     settle: async () => { await taskRepository.waitForPersistence(); await Promise.all(ports.map(port => port.scope.flush())); },
-    close: () => { execution.dispose(); for (const port of ports) port.dispose(); captureRepository.dispose(); database.close(); },
+    close: () => { stopCommit(); execution.dispose(); for (const port of ports) port.dispose(); captureRepository.dispose(); database.close(); },
   };
 }

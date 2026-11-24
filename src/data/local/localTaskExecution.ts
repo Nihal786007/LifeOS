@@ -10,6 +10,7 @@ import { LocalWorkspaceDatabase } from "./localWorkspaceDatabase.ts";
 import { LocalOrderedCollection } from "./localRepositorySupport.ts";
 import { check, copy, collection, taskValid, goalValid, monthValid, weekValid, executionValid, validId, recordObject, validatePlanning } from "./localRecordValidation.ts";
 import { LocalStorageError } from "./localStorageError.ts";
+import { LocalRevisions } from "./localRevisions.ts";
 
 const RECEIPTS = "task-execution-receipts";
 const UUID = /^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/;
@@ -85,8 +86,15 @@ export class LocalTaskExecution implements TaskExecutionBoundary {
             const receipt: TaskExecutionReceipt = { ...input, version: 1, owner: this.owner, changed, eventCount: result.executionRecords.length,
               xpDelta: result.executionRecords.reduce((sum, row) => sum + row.xpAwarded, 0), committedAt: new Date().toISOString() };
             if (changed) {
-              tasks.replaceIn(tx, result.tasks); goals.replaceIn(tx, result.lifeGoals); months.replaceIn(tx, result.monthlyTargets); weeks.replaceIn(tx, result.weeklyTargets);
-              history.replaceIn(tx, [...result.executionRecords, ...records]);
+              new LocalRevisions<Task[]>(this.db, "tasks").writeIn(tx, undefined, () => {
+                new LocalRevisions<Task[]>(this.db, "planning").writeIn(tx, undefined, () => {
+                  new LocalRevisions<ExecutionRecord[]>(this.db, "history").writeIn(tx, undefined, () => {
+                    this.authorize(input, authority);
+                    tasks.replaceIn(tx, result.tasks); goals.replaceIn(tx, result.lifeGoals); months.replaceIn(tx, result.monthlyTargets); weeks.replaceIn(tx, result.weeklyTargets);
+                    history.replaceIn(tx, [...result.executionRecords, ...records]);
+                  }, true);
+                }, true);
+              }, true);
             }
             tx.add(RECEIPTS, input.operationId, receipt); tx.result({ status: "saved", receipt });
           })))));

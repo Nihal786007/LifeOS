@@ -67,7 +67,14 @@ export class LocalRepositoryScope {
     this.tail = operation.then(() => undefined, () => undefined); return operation;
   }
   async flush() { await this.tail; this.assertCurrent(); if (this.failure) throw this.failure; }
-  async read<T>(read: () => Promise<T>) { await this.flush(); const value = await read(); this.assertCurrent(); return copy(value); }
+  async read<T>(read: () => Promise<T>) {
+    await this.tail; this.assertCurrent();
+    if (this.failure && this.failure.code !== "revision-conflict" && this.failure.code !== "authority-mismatch") throw this.failure;
+    const value = await read(); this.assertCurrent(); return copy(value);
+  }
+  acknowledgeRevisionConflict() {
+    if (this.failure?.code === "revision-conflict" || this.failure?.code === "authority-mismatch") this.failure = null;
+  }
   watch<T>(read: () => Promise<T>, receive: (value: T) => void, failed: (error: LocalStorageError) => void) {
     this.assertCurrent(); let active = true; let generation = 0;
     const refresh = () => { const ticket = ++generation;

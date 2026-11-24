@@ -21,6 +21,7 @@ import type {
 import type {
   TaskPersistencePhase,
 } from "../data/tasks/asyncTaskRepository";
+import { isRevisionConflict } from "../data/revisionAuthority";
 
 // ==========================================
 // Types
@@ -182,6 +183,10 @@ export function TaskProvider({
     nextTasks: Task[]
   ): boolean {
     if (!mountedRef.current) return false;
+    const authority = taskRepository.revision?.authorityOf(tasks);
+    if (taskRepository.revision && !authority) {
+      setTaskPersistence({ phase: "error", error: "Review the latest saved Tasks before making another change." }); return false;
+    }
     if (!hydrated) {
       const error = new Error("Task mutations require hydrated persistence");
       setTaskPersistence({ phase: "error", error: error.message });
@@ -196,7 +201,7 @@ export function TaskProvider({
     tasksRef.current = nextTasks;
     setTasks(nextTasks);
 
-    void taskRepository.replace(nextTasks).then(() => {
+    void (taskRepository.revision ? taskRepository.replace(nextTasks, authority) : taskRepository.replace(nextTasks)).then(() => {
       if (!mountedRef.current || version !== replacementVersionRef.current) {
         return;
       }
@@ -209,6 +214,14 @@ export function TaskProvider({
       }
       const message = error instanceof Error ? error.message : String(error);
       setTaskPersistence({ phase: "error", error: message });
+      if (taskRepository.revision && isRevisionConflict(error)) {
+        void taskRepository.readCurrent().then(saved => {
+          if (!mountedRef.current || version !== replacementVersionRef.current) return;
+          tasksRef.current = saved; setTasks(saved);
+          setTaskPersistence({ phase: "error", error: message });
+        }).catch(() => undefined);
+        return;
+      }
       console.error("Task persistence replacement failed", error);
     });
     // The canonical in-memory state accepted this snapshot. Persistence is async.
@@ -240,6 +253,7 @@ export function TaskProvider({
         replaceTasks,
       }}
     >
+      {taskRepository.revision && taskPersistence.phase === "error" && <p role="alert" className="px-4 py-2 text-sm text-lifeos-text-secondary">{taskPersistence.error}</p>}
       {children}
     </TaskContext.Provider>
   );

@@ -3,6 +3,7 @@ import type {
   MonthlyTarget,
   WeeklyTarget,
 } from "../../shared/types";
+import type { SnapshotAuthority, SnapshotRevisionAccess } from "../revisionAuthority";
 
 export interface PlanningRepositoryState {
   lifeGoals: LifeGoal[];
@@ -28,11 +29,12 @@ export type PlanningRepositoryEvent =
     };
 
 export interface AsyncPlanningRepository {
+  readonly revision?: SnapshotRevisionAccess<PlanningRepositoryState>;
   initialize(
     onPhase?: (phase: "opening" | "migration") => void
   ): Promise<PlanningRepositoryState>;
 
-  replace(state: PlanningRepositoryState): Promise<void>;
+  replace(state: PlanningRepositoryState, expected?: SnapshotAuthority): Promise<void>;
 
   subscribe(
     listener: (event: PlanningRepositoryEvent) => void

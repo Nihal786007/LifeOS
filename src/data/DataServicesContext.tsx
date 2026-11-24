@@ -199,6 +199,15 @@ export function DataServicesProvider({
   services,
 }: DataServicesProviderProps) {
   const resolvedServices = services ?? createUnboundBrowserDataServices();
+  const [localHistoryError, setLocalHistoryError] = useState<{ services: DataServices; message: string | null }>({ services: resolvedServices, message: null });
+  useEffect(() => {
+    if (!resolvedServices.executionHistoryRepository.revision) return;
+    let active = true;
+    const stop = ExecutionHistoryService.subscribe(() => {
+      if (active) setLocalHistoryError({ services: resolvedServices, message: ExecutionHistoryService.getPersistenceState().error?.message ?? null });
+    });
+    return () => { active = false; stop(); };
+  }, [resolvedServices]);
 
   const [executionHistoryPersistence, setExecutionHistoryPersistence] =
     useState<{
@@ -247,6 +256,7 @@ export function DataServicesProvider({
 
   return (
     <DataServicesContext.Provider value={resolvedServices}>
+      {localHistoryError.services === resolvedServices && localHistoryError.message && <p role="alert" className="px-4 py-2 text-sm text-lifeos-text-secondary">{localHistoryError.message}</p>}
       {children}
     </DataServicesContext.Provider>
   );

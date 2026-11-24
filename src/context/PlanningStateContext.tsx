@@ -15,6 +15,7 @@ import type {
   PlanningPersistencePhase,
   PlanningRepositoryState,
 } from "../data/planning/asyncPlanningRepository";
+import { isRevisionConflict } from "../data/revisionAuthority";
 
 interface PlanningStateContextValue {
   planningState: PlanningRepositoryState;
@@ -123,6 +124,11 @@ export function PlanningStateProvider({
   }, [planningRepository, taskRepository]);
 
   function replacePlanningState(nextState: PlanningRepositoryState) {
+    if (!mountedRef.current) return;
+    const authority = planningRepository.revision?.authorityOf(planningState);
+    if (planningRepository.revision && !authority) {
+      setPlanningPersistence({ phase: "error", error: "Review the latest saved Planning before making another change." }); return;
+    }
     if (!hydrated) {
       const error = new Error("Planning mutations require hydrated persistence");
       setPlanningPersistence({ phase: "error", error: error.message });
@@ -136,7 +142,7 @@ export function PlanningStateProvider({
     watchBlockedAfterFailureRef.current = false;
     setPlanningState(nextState);
 
-    void planningRepository.replace(nextState).then(() => {
+    void (planningRepository.revision ? planningRepository.replace(nextState, authority) : planningRepository.replace(nextState)).then(() => {
       if (!mountedRef.current || version !== replacementVersionRef.current) {
         return;
       }
@@ -149,6 +155,13 @@ export function PlanningStateProvider({
       }
       const message = error instanceof Error ? error.message : String(error);
       setPlanningPersistence({ phase: "error", error: message });
+      if (planningRepository.revision && isRevisionConflict(error)) {
+        void planningRepository.initialize().then(saved => {
+          if (!mountedRef.current || version !== replacementVersionRef.current) return;
+          setPlanningState(saved); setPlanningPersistence({ phase: "error", error: message });
+        }).catch(() => undefined);
+        return;
+      }
       console.error("Planning persistence replacement failed", error);
     });
   }
@@ -174,6 +187,7 @@ export function PlanningStateProvider({
         replacePlanningState,
       }}
     >
+      {planningRepository.revision && planningPersistence.phase === "error" && <p role="alert" className="px-4 py-2 text-sm text-lifeos-text-secondary">{planningPersistence.error}</p>}
       {children}
     </PlanningStateContext.Provider>
   );

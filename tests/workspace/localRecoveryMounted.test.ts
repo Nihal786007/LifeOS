@@ -36,7 +36,8 @@ test("mounted unknown outcome never becomes false failure or automatic replay an
 
 test("pending local execution cannot cross an actual mounted A to B to A transition", async t => {
   const f = executionFixture(t); const a = f.make(), b = f.make(localB); await f.seed(a); await f.seed(b);
-  await b.services.taskRepository.replace((await b.services.taskRepository.readCurrent()).map(row => ({ ...row, title: `B only ${row.id}` })));
+  const priorB = await b.services.taskRepository.readCurrent();
+  await b.services.taskRepository.replace(priorB.map(row => ({ ...row, title: `B only ${row.id}` })), b.services.taskRepository.revision!.authorityOf(priorB));
   const h = await mountWorkspace(); const entered = deferred(), release = deferred(); let pending: Promise<TaskExecutionOutcome> | undefined;
   try {
     await h.render(localA, a.services); await ready(h); const old = h.value(); const original = a.database.transaction.bind(a.database); let hold = true;

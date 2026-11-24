@@ -1,5 +1,6 @@
 import type { Task } from "../../shared/types";
 import type { TaskExecutionBoundary } from "./taskExecutionBoundary";
+import type { SnapshotAuthority, SnapshotRevisionAccess } from "../revisionAuthority";
 
 export type TaskPersistencePhase =
   | "uninitialized"
@@ -15,6 +16,7 @@ export type TaskRepositoryEvent =
 export interface AsyncTaskRepository {
   /** Present only on explicitly injected local services; all other ports retain their behavior. */
   readonly execution?: TaskExecutionBoundary;
+  readonly revision?: SnapshotRevisionAccess<Task[]>;
   initialize(
     onPhase?: (phase: "opening" | "migration") => void
   ): Promise<Task[]>;
@@ -25,7 +27,7 @@ export interface AsyncTaskRepository {
   /** Resolves when locally queued writes have settled (and synced writes uploaded). */
   waitForPersistence(): Promise<void>;
 
-  replace(tasks: Task[]): Promise<void>;
+  replace(tasks: Task[], expected?: SnapshotAuthority): Promise<void>;
 
   subscribe(listener: (event: TaskRepositoryEvent) => void): () => void;
 }

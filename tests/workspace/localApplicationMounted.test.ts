@@ -113,7 +113,7 @@ test("local A to B to A fences stale actions and subscriptions while IndexedDB d
   assert.throws(() => original.planning.completeTask(aTasks[0].id), /Workspace lifetime/);
   await assert.rejects(original.app.addCapture("must not write"), /Workspace lifetime/);
   // Commit an A-only change while B is mounted: B must never consume its notifications.
-  await p.h.flush(() => a.services.taskRepository.replace([...aTasks, { id: 55, title: "Local A background", priority: "low", completed: false, createdAt: "2026-11-23T08:00:00.000Z" }]));
+  await p.h.flush(() => a.services.taskRepository.replace([...aTasks, { id: 55, title: "Local A background", priority: "low", completed: false, createdAt: "2026-11-23T08:00:00.000Z" }], a.services.taskRepository.revision!.authorityOf(aTasks)));
   await until(p.h, () => p.inspect().state.tasks.length === 0); assert.equal((await p.read(() => b.services.taskRepository.readCurrent())).length, 0);
   p.tick(); await p.h.flush(() => { assert.equal(p.h.value().planning.createTask({ title: "Local B only" }).status, "accepted"); }); await p.settle(b);
   await p.render(a); assert.equal(p.h.value().tasks.length, 3); assert.ok(p.h.value().tasks.every(row => row.title.startsWith("Local A")));

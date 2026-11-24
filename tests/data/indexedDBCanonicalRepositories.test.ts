@@ -51,10 +51,10 @@ test("planning/task relationships, completion, exact IDs, order and timestamps s
 test("planning updates and explicit deletion preserve supported standalone semantics", async t => {
   const { bundle: b } = setup(t); const s = b.services; await s.planningRepository.replace(planning());
   await s.taskRepository.replace([{ ...task(), weeklyTargetId: 3 }]);
-  await s.taskRepository.replace([task()]); // Canonical engine detaches children before removing parents.
-  await s.planningRepository.replace({ lifeGoals: [goal], monthlyOutcomes: [], weeklyFocuses: [] });
+  await s.taskRepository.replace([task()], s.taskRepository.revision!.authorityOf(await s.taskRepository.readCurrent())); // Explicit current snapshot detaches children.
+  await s.planningRepository.replace({ lifeGoals: [goal], monthlyOutcomes: [], weeklyFocuses: [] }, s.planningRepository.revision!.authorityOf(await s.planningRepository.initialize()));
   assert.deepEqual(await s.taskRepository.readCurrent(), [task()]);
-  await s.planningRepository.replace({ lifeGoals: [], monthlyOutcomes: [{ ...month, goalId: undefined }], weeklyFocuses: [{ ...week, monthlyTargetId: undefined }] });
+  await s.planningRepository.replace({ lifeGoals: [], monthlyOutcomes: [{ ...month, goalId: undefined }], weeklyFocuses: [{ ...week, monthlyTargetId: undefined }] }, s.planningRepository.revision!.authorityOf(await s.planningRepository.initialize()));
   assert.equal((await s.planningRepository.initialize()).monthlyOutcomes.length, 1);
 });
 
@@ -69,12 +69,13 @@ for (const [name, state] of [
 
 test("tasks reject missing weekly parents, duplicate keys and malformed rows", async t => {
   const { bundle: b } = setup(t); const s = b.services; await s.taskRepository.replace([task()]);
+  const savedAuthority = s.taskRepository.revision!.authorityOf(await s.taskRepository.readCurrent());
   for (const rows of [[{ ...task(), weeklyTargetId: 3 }], [task(), task()], [{ ...task(), completed: "yes" }]]) {
     await assert.rejects(async () => s.taskRepository.replace(rows as Task[]), code("invalid-record"));
   }
   // A failed queued write remains visible to the barrier until an explicit successful retry.
   await assert.rejects(s.taskRepository.waitForPersistence(), code("invalid-record"));
-  await s.taskRepository.replace([task()]); assert.deepEqual(await s.taskRepository.readCurrent(), [task()]);
+  await s.taskRepository.replace([task()], savedAuthority); assert.deepEqual(await s.taskRepository.readCurrent(), [task()]);
 });
 
 test("workspace B cannot resolve A parents and same canonical IDs remain isolated", async t => {
@@ -108,7 +109,7 @@ test("History preserves duplicate canonical IDs, prepend order, Focus metadata a
   assert.deepEqual((await h.readCurrent()).map(x => x.id), [2, 2, 1]); b.close();
   const reopened = make().services.executionHistoryRepository;
   assert.equal((await reopened.initialize())[0].metadata?.focusSessionId, "synthetic-focus");
-  assert.deepEqual((await reopened.remove(2)).map(x => x.id), [1]); await reopened.clear(); assert.deepEqual(await reopened.readCurrent(), []);
+  assert.deepEqual((await reopened.remove(2, reopened.revision!.authorityOf(await reopened.readCurrent()))).map(x => x.id), [1]); await reopened.clear(reopened.revision!.authorityOf(await reopened.readCurrent())); assert.deepEqual(await reopened.readCurrent(), []);
 });
 
 test("History append is serialized between independent clients without lost occurrences", async t => {
@@ -180,7 +181,7 @@ test("quota failure rolls back a multi-collection Planning replacement", async t
     if (this.name === "records" && (args[0] as { collection?: string }).collection === "monthly-outcomes") throw new DOMException("Synthetic private detail", "QuotaExceededError");
     return original.apply(this, args);
   });
-  await assert.rejects(b.services.planningRepository.replace({ ...planning(), lifeGoals: [{ ...goal, title: "not saved" }] }), code("quota-exceeded"));
+  await assert.rejects(b.services.planningRepository.replace({ ...planning(), lifeGoals: [{ ...goal, title: "not saved" }] }, b.services.planningRepository.revision!.authorityOf(await b.services.planningRepository.initialize())), code("quota-exceeded"));
   t.mock.restoreAll();
   // Inspect storage independently because a failed port barrier deliberately stays failed.
   const rows = await b.database.transaction<{ record: LifeGoal }[]>("readonly", tx => tx.list("life-goals", rows => tx.result(rows.map(r => r.value as { record: LifeGoal }))));

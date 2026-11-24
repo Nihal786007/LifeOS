@@ -2,8 +2,9 @@ import type { WorkspaceIdentity } from "../../workspace/workspaceIdentity.ts";
 import { localWorkspaceIdentity, workspaceKey } from "../../workspace/workspaceIdentity.ts";
 import { openLocalConnection } from "./indexedDBConnection.ts";
 import { LocalStorageError, storageError } from "./localStorageError.ts";
+import { REVISION_COLLECTION, REVISION_DOMAINS } from "./localRevisions.ts";
 
-export const LOCAL_SCHEMA_VERSION = 2;
+export const LOCAL_SCHEMA_VERSION = 3;
 export const LOCAL_RECORDS_STORE = "records";
 const META = "metadata";
 const PREFIX = "lifeos-universal-local-";
@@ -69,7 +70,7 @@ export class LocalWorkspaceDatabase {
     if (!factory) throw new LocalStorageError("unavailable");
     const opening = openLocalConnection({ factory, name: this.name, version: LOCAL_SCHEMA_VERSION,
       upgrade: (database, transaction, oldVersion, fail) => {
-        if (oldVersion > 1) throw new LocalStorageError("version-mismatch");
+        if (oldVersion > 2) throw new LocalStorageError("version-mismatch");
         if (oldVersion === 0) {
           database.createObjectStore(META, { keyPath: "key" });
           database.createObjectStore(LOCAL_RECORDS_STORE, { keyPath: ["collection", "id"] }).createIndex("by-collection", "collection");
@@ -79,17 +80,23 @@ export class LocalWorkspaceDatabase {
         const records = transaction.objectStore(LOCAL_RECORDS_STORE);
         if (metadata.keyPath !== "key" || metadata.autoIncrement || records.autoIncrement ||
           JSON.stringify(records.keyPath) !== JSON.stringify(["collection", "id"]) ||
-          !records.indexNames.contains("by-collection") || records.index("by-collection").keyPath !== "collection") {
+          !records.indexNames.contains("by-collection") || records.index("by-collection").keyPath !== "collection" ||
+          records.index("by-collection").unique || records.index("by-collection").multiEntry ||
+          records.indexNames.length !== (oldVersion < 2 ? 1 : 2) || (oldVersion === 2 &&
+            (!records.indexNames.contains("by-domain-order") || JSON.stringify(records.index("by-domain-order").keyPath) !== JSON.stringify(["collection", "value.order"]) ||
+              records.index("by-domain-order").unique || records.index("by-domain-order").multiEntry))) {
           throw new LocalStorageError("schema-mismatch");
         }
-        records.createIndex("by-domain-order", ["collection", "value.order"]);
+        if (oldVersion < 2) records.createIndex("by-domain-order", ["collection", "value.order"]);
         const next = { key: "workspace", owner: workspaceKey(this.identity), version: LOCAL_SCHEMA_VERSION };
-        if (oldVersion === 0) metadata.add(next);
+        const revisions = () => { for (const domain of REVISION_DOMAINS) records.add({ collection: REVISION_COLLECTION, id: domain,
+          value: { version: 1, owner: next.owner, domain, revision: oldVersion === 0 ? 0 : 1 } }); };
+        if (oldVersion === 0) { metadata.add(next); revisions(); }
         else {
           const request = metadata.get("workspace");
           request.onsuccess = () => {
-            if (!request.result || request.result.owner !== next.owner || request.result.version !== 1) fail(new LocalStorageError("schema-mismatch"));
-            else metadata.put(next);
+            if (!request.result || request.result.owner !== next.owner || request.result.version !== oldVersion) fail(new LocalStorageError("schema-mismatch"));
+            else { metadata.put(next); revisions(); }
           };
         }
       },

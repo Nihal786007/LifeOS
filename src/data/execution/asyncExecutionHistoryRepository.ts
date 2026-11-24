@@ -1,4 +1,5 @@
 import type { ExecutionRecord } from "../../shared/execution";
+import type { SnapshotAuthority, SnapshotRevisionAccess } from "../revisionAuthority";
 
 export type ExecutionHistoryPersistencePhase =
   | "uninitialized"
@@ -16,6 +17,7 @@ export type ExecutionHistoryRepositoryEvent =
  * Implementations persist historical state only; they never execute events.
  */
 export interface AsyncExecutionHistoryRepository {
+  readonly revision?: SnapshotRevisionAccess<ExecutionRecord[]>;
   initialize(
     onPhase?: (phase: "opening" | "migration") => void
   ): Promise<ExecutionRecord[]>;
@@ -26,9 +28,9 @@ export interface AsyncExecutionHistoryRepository {
   /** Resolves when locally queued writes have settled (and synced writes uploaded). */
   waitForPersistence(): Promise<void>;
 
-  replace(records: ExecutionRecord[]): Promise<ExecutionRecord[]>;
-  append(records: ExecutionRecord[]): Promise<ExecutionRecord[]>;
-  remove(id: number): Promise<ExecutionRecord[]>;
-  clear(): Promise<void>;
+  replace(records: ExecutionRecord[], expected?: SnapshotAuthority): Promise<ExecutionRecord[]>;
+  append(records: ExecutionRecord[], expected?: SnapshotAuthority): Promise<ExecutionRecord[]>;
+  remove(id: number, expected?: SnapshotAuthority): Promise<ExecutionRecord[]>;
+  clear(expected?: SnapshotAuthority): Promise<void>;
   subscribe(listener: (event: ExecutionHistoryRepositoryEvent) => void): () => void;
 }

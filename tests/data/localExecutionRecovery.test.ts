@@ -4,6 +4,7 @@ import { IDBObjectStore } from "fake-indexeddb";
 import { executionFixture, command, stamp } from "./localExecutionFixtures.ts";
 import { localB } from "./localIndexedDBFixtures.ts";
 import { nativeTransaction } from "./localIndexedDBFixtures.ts";
+import { LOCAL_SCHEMA_VERSION } from "../../src/data/local/localWorkspaceDatabase.ts";
 import type { LocalTransaction } from "../../src/data/local/localWorkspaceDatabase";
 import { ExecutionHistoryService } from "../../src/services/ExecutionHistoryService.ts";
 import { createFocusSession } from "../../src/focus/focusSession.ts";
@@ -80,7 +81,7 @@ test("competing covered clients completing the same Task award exactly one canon
 test("retirement after final native write dispatch can finish only in A and never grants later A authority", async t => {
   const f = executionFixture(t); const a = f.make(), b = f.make(localB); await f.seed(a); await f.seed(b); const scope = f.authority(); const original = IDBObjectStore.prototype.add;
   t.mock.method(IDBObjectStore.prototype, "add", function(this: IDBObjectStore, ...args: Parameters<typeof original>) {
-    const req = original.apply(this, args); if ((args[0] as { collection?: string }).collection === "task-execution-receipts") req.addEventListener("success", () => scope.retire()); return req;
+    const req = original.apply(this, args); if ((args[0] as { collection?: string }).collection === "tasks") req.addEventListener("success", () => scope.retire()); return req;
   });
   assert.equal((await a.services.taskRepository.execution!.execute(command(), scope)).status, "saved"); t.mock.restoreAll();
   assert.equal((await b.services.taskRepository.readCurrent())[0].completed, false); assert.deepEqual(await b.services.executionHistoryRepository.readCurrent(), []);
@@ -92,7 +93,7 @@ test("authorized History deletion keeps exact-ID semantics; receipt recovery doe
   const f = executionFixture(t); const b = f.make(); await f.seed(b); const e = b.services.taskRepository.execution!; await e.execute(command(), f.authority());
   const h = b.services.executionHistoryRepository; const event = (await h.readCurrent())[0];
   await h.append([{ id: event.id, type: "system", entityId: 5, title: "Synthetic same numeric ID", createdAt: stamp, xpAwarded: 0 }, { id: 99, type: "system", entityId: 5, title: "Synthetic retained", createdAt: stamp, xpAwarded: 0 }]);
-  await h.remove(event.id); const retained = await h.readCurrent(); assert.equal(retained.length, 1); assert.equal(retained[0].id, 99);
+  await h.remove(event.id, h.revision!.authorityOf(await h.readCurrent())); const retained = await h.readCurrent(); assert.equal(retained.length, 1); assert.equal(retained[0].id, 99);
   assert.equal((await e.reconcile(command(), f.authority())).status, "recovered"); assert.deepEqual(await h.readCurrent(), retained);
   // No new award is fabricated to "repair" a deliberately deleted completion event.
   assert.equal((await e.execute(command(2), f.authority())).status, "failed"); assert.deepEqual(await h.readCurrent(), retained);
@@ -100,7 +101,7 @@ test("authorized History deletion keeps exact-ID semantics; receipt recovery doe
 
 test("pre-existing completed Task without History is rejected rather than fabricating a recovery award", async t => {
   const f = executionFixture(t); const b = f.make(); await f.seed(b); const tasks = await b.services.taskRepository.readCurrent();
-  await b.services.taskRepository.replace(tasks.map(row => row.id === 4 ? { ...row, completed: true, completedAt: stamp } : row));
+  await b.services.taskRepository.replace(tasks.map(row => row.id === 4 ? { ...row, completed: true, completedAt: stamp } : row), b.services.taskRepository.revision!.authorityOf(tasks));
   assert.equal((await b.services.taskRepository.execution!.execute(command(), f.authority())).status, "failed");
   assert.deepEqual(await b.services.executionHistoryRepository.readCurrent(), []); assert.equal((await b.services.taskRepository.readCurrent())[0].completedAt, stamp);
 });
@@ -136,7 +137,7 @@ test("independent clients racing the exact same operation commit one receipt and
 });
 test("versionchange retires execution and incompatible reopening preserves committed receipts and data", async t => {
   const f = executionFixture(t); const b = f.make(); await f.seed(b); await b.services.taskRepository.execution!.execute(command(), f.authority());
-  const future = await f.f.native(undefined, 3); assert.equal(future.version, 3);
+  const future = await f.f.native(undefined, LOCAL_SCHEMA_VERSION + 1); assert.equal(future.version, LOCAL_SCHEMA_VERSION + 1);
   assert.equal((await b.services.taskRepository.execution!.execute(command(2), f.authority())).status, "failed");
   const fresh = f.make(); assert.equal((await fresh.services.taskRepository.execution!.execute(command(2), f.authority())).status, "failed");
   const rows = await nativeTransaction<{ collection: string }[]>(future, "records", "readonly", (tx, result) => { const request = tx.objectStore("records").getAll(); request.onsuccess = () => result(request.result); });

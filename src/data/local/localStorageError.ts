@@ -1,9 +1,11 @@
 export type LocalStorageErrorCode =
   | "unavailable" | "blocked" | "open-timeout" | "closed" | "version-mismatch"
   | "schema-mismatch" | "invalid-record" | "invalid-transaction"
-  | "quota-exceeded" | "constraint" | "aborted" | "transaction-failed";
+  | "quota-exceeded" | "constraint" | "aborted" | "transaction-failed" | "revision-conflict" | "authority-mismatch";
 
 const messages: Record<LocalStorageErrorCode, string> = {
+  "revision-conflict": "Saved data changed since this snapshot was read. Review the latest saved state before trying again.",
+  "authority-mismatch": "This snapshot does not authorize a write to this workspace and domain.",
   unavailable: "Local browser storage is unavailable.",
   blocked: "Local database upgrade is blocked by another connection. Close other LifeOS tabs and retry.",
   "open-timeout": "Local database opening did not finish. No successful save is confirmed.",

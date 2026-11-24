@@ -16,6 +16,9 @@ import { check, copy, collection, taskValid, goalValid, monthValid, weekValid, h
   executionValid, profileValid, notificationValid, validatePlanning, validateHabits, validateMemory, validId } from "./localRecordValidation.ts";
 import { LocalStorageError, storageError } from "./localStorageError.ts";
 import type { TaskExecutionBoundary } from "../tasks/taskExecutionBoundary";
+import type { SnapshotAuthority } from "../revisionAuthority";
+import { LocalRevisions } from "./localRevisions.ts";
+import type { Revisioned } from "./localRevisions";
 
 const id = (row: { id: number | string }) => String(row.id);
 const goals = (db: LocalWorkspaceDatabase) => new LocalOrderedCollection<LifeGoal>(db, "life-goals", rows => collection(rows, goalValid, id), id);
@@ -23,52 +26,58 @@ const months = (db: LocalWorkspaceDatabase) => new LocalOrderedCollection<Monthl
 const weeks = (db: LocalWorkspaceDatabase) => new LocalOrderedCollection<WeeklyTarget>(db, "weekly-focuses", rows => collection(rows, weekValid, id), id);
 
 export class IndexedDBTaskRepository implements AsyncTaskRepository {
+  readonly revision: LocalRevisions<Task[]>;
   readonly execution?: TaskExecutionBoundary;
   private readonly db: LocalWorkspaceDatabase;
   private readonly rows; readonly scope;
   constructor(db: LocalWorkspaceDatabase, execution?: TaskExecutionBoundary) {
     this.execution = execution;
     this.db = db;
+    this.revision = new LocalRevisions(db, "tasks");
     this.rows = new LocalOrderedCollection<Task>(db, "tasks", rows => collection(rows, taskValid, id), id);
     this.scope = new LocalRepositoryScope(db, ["tasks", "weekly-focuses"]);
   }
-  private read() { return this.db.transaction<Task[]>("readonly", tx => this.rows.valuesIn(tx, rows => weeks(this.db).valuesIn(tx, parents => {
-    check(rows.every(row => row.weeklyTargetId === undefined || parents.some(parent => parent.id === row.weeklyTargetId))); tx.result(rows);
-  }))); }
+  private read() { return this.db.transaction<Revisioned<Task[]>>("readonly", tx => this.revision.readIn(tx, authority => this.rows.valuesIn(tx, rows => weeks(this.db).valuesIn(tx, parents => {
+    check(rows.every(row => row.weeklyTargetId === undefined || parents.some(parent => parent.id === row.weeklyTargetId))); tx.result({ data: rows, authority });
+  })))); }
   initialize(onPhase?: (phase: "opening" | "migration") => void) { onPhase?.("opening"); return this.readCurrent(); }
-  async readCurrent() { await this.execution?.settle(); return this.scope.read(() => this.read()); }
+  async readCurrent() { await this.execution?.settle(); return this.revision.remember(await this.scope.read(() => this.read())); }
   async waitForPersistence() {
     await this.execution?.settle();
     const phase = this.execution?.getStatus().phase;
     if (phase === "failed" || phase === "unknown") throw new LocalStorageError("transaction-failed");
     await this.scope.flush();
   }
-  replace(rows: Task[]) {
-    const snapshot = copy(rows); collection(snapshot, taskValid, id);
-    return this.scope.run(() => this.db.transaction<void>("readwrite", tx => weeks(this.db).valuesIn(tx, parents => {
+  async replace(rows: Task[], expected?: SnapshotAuthority) {
+    const snapshot = copy(rows), authority = copy(expected); collection(snapshot, taskValid, id);
+    const committed = await this.scope.run(() => this.db.transaction<SnapshotAuthority>("readwrite", tx => weeks(this.db).valuesIn(tx, parents => {
       check(snapshot.every(row => row.weeklyTargetId === undefined || parents.some(parent => parent.id === row.weeklyTargetId)));
-      this.rows.replaceIn(tx, snapshot);
+      this.revision.writeIn(tx, authority, next => { this.rows.replaceIn(tx, snapshot); tx.result(next); });
     })));
+    this.revision.rememberUnchanged(rows, snapshot, committed);
   }
-  subscribe(listener: (event: TaskRepositoryEvent) => void) { return this.scope.watch(() => this.read(), tasks => listener({ type: "tasks", tasks }), error => listener({ type: "error", error })); }
+  subscribe(listener: (event: TaskRepositoryEvent) => void) { return this.scope.watch(() => this.read(), value => listener({ type: "tasks", tasks: this.revision.remember(value) }), error => listener({ type: "error", error })); }
   dispose() { this.scope.dispose(); }
 }
 
 export class IndexedDBPlanningRepository implements AsyncPlanningRepository {
+  readonly revision: LocalRevisions<PlanningRepositoryState>;
   private readonly db: LocalWorkspaceDatabase;
   readonly scope;
-  constructor(db: LocalWorkspaceDatabase) { this.db = db; this.scope = new LocalRepositoryScope(db, ["life-goals", "monthly-outcomes", "weekly-focuses"]); }
-  private read() { return this.db.transaction<PlanningRepositoryState>("readonly", tx => goals(this.db).valuesIn(tx, lifeGoals => months(this.db).valuesIn(tx, monthlyOutcomes => weeks(this.db).valuesIn(tx, weeklyFocuses => {
-    const state = { lifeGoals, monthlyOutcomes, weeklyFocuses }; validatePlanning(state); tx.result(state);
-  })))); }
-  initialize(onPhase?: (phase: "opening" | "migration") => void) { onPhase?.("opening"); return this.scope.read(() => this.read()); }
-  replace(state: PlanningRepositoryState) {
-    const snapshot = copy(state); validatePlanning(snapshot);
-    return this.scope.run(() => this.db.transaction<void>("readwrite", tx => {
+  constructor(db: LocalWorkspaceDatabase) { this.db = db; this.revision = new LocalRevisions(db, "planning"); this.scope = new LocalRepositoryScope(db, ["life-goals", "monthly-outcomes", "weekly-focuses"]); }
+  private read() { return this.db.transaction<Revisioned<PlanningRepositoryState>>("readonly", tx => this.revision.readIn(tx, authority => goals(this.db).valuesIn(tx, lifeGoals => months(this.db).valuesIn(tx, monthlyOutcomes => weeks(this.db).valuesIn(tx, weeklyFocuses => {
+    const state = { lifeGoals, monthlyOutcomes, weeklyFocuses }; validatePlanning(state); tx.result({ data: state, authority });
+  }))))); }
+  async initialize(onPhase?: (phase: "opening" | "migration") => void) { onPhase?.("opening"); return this.revision.remember(await this.scope.read(() => this.read())); }
+  async replace(state: PlanningRepositoryState, expected?: SnapshotAuthority) {
+    const snapshot = copy(state), authority = copy(expected); validatePlanning(snapshot);
+    const committed = await this.scope.run(() => this.db.transaction<SnapshotAuthority>("readwrite", tx => this.revision.writeIn(tx, authority, next => {
       goals(this.db).replaceIn(tx, snapshot.lifeGoals); months(this.db).replaceIn(tx, snapshot.monthlyOutcomes); weeks(this.db).replaceIn(tx, snapshot.weeklyFocuses);
-    }));
+      tx.result(next);
+    })));
+    this.revision.rememberUnchanged(state, snapshot, committed);
   }
-  subscribe(listener: (event: PlanningRepositoryEvent) => void) { return this.scope.watch(() => this.read(), state => listener({ type: "planning", state }), error => listener({ type: "error", error })); }
+  subscribe(listener: (event: PlanningRepositoryEvent) => void) { return this.scope.watch(() => this.read(), value => listener({ type: "planning", state: this.revision.remember(value) }), error => listener({ type: "error", error })); }
   dispose() { this.scope.dispose(); }
 }
 
@@ -96,41 +105,45 @@ export class IndexedDBHabitRepository implements AsyncHabitRepository {
 }
 
 export class IndexedDBExecutionHistoryRepository implements AsyncExecutionHistoryRepository {
+  readonly revision: LocalRevisions<ExecutionRecord[]>;
   private readonly db: LocalWorkspaceDatabase;
   readonly scope; private readonly rows;
   constructor(db: LocalWorkspaceDatabase) {
     this.db = db;
+    this.revision = new LocalRevisions(db, "history");
     // Canonical execution IDs deliberately need not be unique; physical occurrences are separate.
     this.rows = new LocalOrderedCollection<ExecutionRecord>(db, "execution-history", rows => collection(rows, executionValid, id, true));
     this.scope = new LocalRepositoryScope(db, ["execution-history"]);
   }
   initialize(onPhase?: (phase: "opening" | "migration") => void) { onPhase?.("opening"); return this.readCurrent(); }
-  readCurrent() { return this.scope.read(() => this.rows.read()); }
+  private read() { return this.db.transaction<Revisioned<ExecutionRecord[]>>("readonly", tx => this.revision.readIn(tx, authority => this.rows.valuesIn(tx, data => tx.result({ data, authority })))); }
+  async readCurrent() { return this.revision.remember(await this.scope.read(() => this.read())); }
   waitForPersistence() { return this.scope.flush(); }
-  replace(records: ExecutionRecord[]) {
-    const snapshot = copy(records); collection(snapshot, executionValid, id, true);
-    return this.scope.run(() => this.db.transaction<ExecutionRecord[]>("readwrite", tx => this.rows.replaceIn(tx, snapshot, () => tx.result(snapshot))));
+  async replace(records: ExecutionRecord[], expected?: SnapshotAuthority) {
+    const snapshot = copy(records), authority = copy(expected); collection(snapshot, executionValid, id, true);
+    return this.revision.remember(await this.scope.run(() => this.db.transaction<Revisioned<ExecutionRecord[]>>("readwrite", tx => this.revision.writeIn(tx, authority, next => this.rows.replaceIn(tx, snapshot, () => tx.result({ data: snapshot, authority: next }))))));
   }
-  append(records: ExecutionRecord[]) {
-    const snapshot = copy(records); collection(snapshot, executionValid, id, true);
-    return this.scope.run(() => this.db.transaction<ExecutionRecord[]>("readwrite", tx => this.rows.readIn(tx, existing => {
+  async append(records: ExecutionRecord[], expected?: SnapshotAuthority) {
+    const snapshot = copy(records), authority = copy(expected); collection(snapshot, executionValid, id, true);
+    return this.revision.remember(await this.scope.run(() => this.db.transaction<Revisioned<ExecutionRecord[]>>("readwrite", tx => this.revision.writeIn(tx, authority, nextAuthority => this.rows.readIn(tx, existing => {
       check(existing.every(row => /^h:\d+$/.test(row.key) && Number.isSafeInteger(Number(row.key.slice(2)))));
       const next = existing.reduce((max, row) => Math.max(max, Number(row.key.slice(2))), -1) + 1;
       check(Number.isSafeInteger(next + snapshot.length));
       existing.forEach((row, index) => this.rows.putIn(tx, row.key, row.record, index + snapshot.length));
       snapshot.forEach((row, index) => this.rows.putIn(tx, `h:${next + index}`, row, index, true));
-      tx.result([...snapshot, ...existing.map(row => row.record)]);
-    })));
+      tx.result({ data: [...snapshot, ...existing.map(row => row.record)], authority: nextAuthority });
+    }), true))));
   }
-  remove(recordId: number) {
+  async remove(recordId: number, expected?: SnapshotAuthority) {
     check(validId(recordId));
-    return this.scope.run(() => this.db.transaction<ExecutionRecord[]>("readwrite", tx => this.rows.readIn(tx, existing => {
+    const authority = copy(expected);
+    return this.revision.remember(await this.scope.run(() => this.db.transaction<Revisioned<ExecutionRecord[]>>("readwrite", tx => this.revision.writeIn(tx, authority, nextAuthority => this.rows.readIn(tx, existing => {
       for (const row of existing) if (row.record.id === recordId) tx.remove(this.rows.name, row.key);
-      tx.result(existing.filter(row => row.record.id !== recordId).map(row => row.record));
-    })));
+      tx.result({ data: existing.filter(row => row.record.id !== recordId).map(row => row.record), authority: nextAuthority });
+    })))));
   }
-  async clear() { await this.replace([]); }
-  subscribe(listener: (event: ExecutionHistoryRepositoryEvent) => void) { return this.scope.watch(() => this.rows.read(), records => listener({ type: "history", records }), error => listener({ type: "error", error })); }
+  async clear(expected?: SnapshotAuthority) { await this.replace([], expected); }
+  subscribe(listener: (event: ExecutionHistoryRepositoryEvent) => void) { return this.scope.watch(() => this.read(), value => listener({ type: "history", records: this.revision.remember(value) }), error => listener({ type: "error", error })); }
   dispose() { this.scope.dispose(); }
 }
 
