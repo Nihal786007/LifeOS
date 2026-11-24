@@ -62,7 +62,7 @@ function normalized(value: unknown, depth = 0): unknown {
     return value[key] === undefined ? [] : [[key, normalized(value[key], depth + 1)]];
   }));
 }
-function canonical(value: unknown) { return JSON.stringify(normalized(value)); }
+export function canonicalArchiveJSON(value: unknown) { return JSON.stringify(normalized(value)); }
 
 const validators: Partial<Record<Dataset, (record: unknown) => boolean>> = {
   tasks: taskValid, "life-goals": goalValid, "monthly-outcomes": monthValid,
@@ -184,7 +184,7 @@ export async function parseWorkspaceArchive(text: string): Promise<WorkspaceArch
   const archive = parsed as unknown as WorkspaceArchive;
   const { digest, ...body } = archive;
   validateDatasets(body);
-  check(await hash(canonical(body)) === digest);
+  check(await hash(canonicalArchiveJSON(body)) === digest);
   return archive;
 }
 
@@ -214,8 +214,8 @@ export async function exportWorkspaceArchive(db: LocalWorkspaceDatabase, scope: 
     createdAt: new Date().toISOString(), workspaceId: identity.workspaceId, data,
     inventory: Object.fromEntries(ARCHIVE_DATASETS.map(name => [name, data[name].length])) as Body["inventory"] };
   validateDatasets(body);
-  const digest = await hash(canonical(body));
-  const text = canonical({ ...body, digest });
+  const digest = await hash(canonicalArchiveJSON(body));
+  const text = canonicalArchiveJSON({ ...body, digest });
   check(encoder.encode(text).byteLength <= MAX_ARCHIVE_BYTES);
   authorize();
   return text;

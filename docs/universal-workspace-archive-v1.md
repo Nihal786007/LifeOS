@@ -35,3 +35,31 @@ and token formats. It cannot identify arbitrary secrets pasted into prose.
 An optional protected archive should use authenticated platform encryption
 such as AES-GCM with a reviewed password or independently held key. Protected
 archives and key custody remain release work.
+
+## Candidate restoration
+
+Treat every file as untrusted. Validation checks supported versions, bounded
+size and depth, counts, unique physical keys, canonical relationships, owner
+envelopes and relevant timestamps. A valid checksum cannot override those rules.
+Imported notes are ordinary text.
+
+Restore allocates a fresh local UUID and refuses an occupied database. It writes
+all candidate records and the new revision baseline in one transaction, closes
+the connection and reopens through the eight canonical ports. It compares the
+reopened snapshot to the proposed rows before returning the candidate identity.
+There is no automatic activation, merge or replacement. An abort can leave an
+empty, unpublished database. A failure after commit can leave an unreturned
+candidate, but cannot alter the source workspace.
+
+Owner envelopes are remapped. Canonical data IDs and order stay intact. The
+active Focus session keeps its session ID and is remapped to the candidate at
+revision zero. The four domain revisions start at one to fence old and
+unversioned writes. Imported receipts remain evidence in the export file.
+They are excluded from the live candidate so an old command cannot be
+acknowledged against restored state. Canonical History preserves the actual
+recorded completions and XP. Profile compatibility fields start at level one
+and zero XP because they are legacy fields.
+
+This format does not recover records already missing from the source, including
+the previously documented lost Capture. It protects the supported snapshot that
+was actually exported.

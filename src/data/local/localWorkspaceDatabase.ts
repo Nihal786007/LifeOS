@@ -14,6 +14,8 @@ type Channel = Pick<BroadcastChannel, "postMessage" | "close" | "addEventListene
 export interface LocalDatabaseOptions {
   factory?: IDBFactory;
   channelFactory?: ((name: string) => Channel) | null;
+  /** Candidate recovery may only initialize a database that did not exist. */
+  requireNew?: boolean;
 }
 
 const observers = new Map<string, Set<(event: Change) => void>>();
@@ -68,8 +70,11 @@ export class LocalWorkspaceDatabase {
     try { factory = this.options.factory ?? globalThis.indexedDB; }
     catch { throw new LocalStorageError("unavailable"); }
     if (!factory) throw new LocalStorageError("unavailable");
+    let created = false;
     const opening = openLocalConnection({ factory, name: this.name, version: LOCAL_SCHEMA_VERSION,
       upgrade: (database, transaction, oldVersion, fail) => {
+        if (this.options.requireNew && oldVersion !== 0) throw new LocalStorageError("constraint");
+        created = oldVersion === 0;
         if (oldVersion > 3) throw new LocalStorageError("version-mismatch");
         if (oldVersion === 0) {
           database.createObjectStore(META, { keyPath: "key" });
@@ -107,6 +112,7 @@ export class LocalWorkspaceDatabase {
     const database = await opening.promise;
     if (this.retired) { database.close(); throw new LocalStorageError("closed"); }
     try {
+      if (this.options.requireNew && !created) throw new LocalStorageError("constraint");
       if (database.version !== LOCAL_SCHEMA_VERSION || database.objectStoreNames.length !== 2 ||
         !database.objectStoreNames.contains(META) || !database.objectStoreNames.contains(LOCAL_RECORDS_STORE)) {
         throw new LocalStorageError("schema-mismatch");
