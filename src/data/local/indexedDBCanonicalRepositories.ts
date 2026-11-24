@@ -73,12 +73,25 @@ export class IndexedDBPlanningRepository implements AsyncPlanningRepository {
     const state = { lifeGoals, monthlyOutcomes, weeklyFocuses }; validatePlanning(state); tx.result({ data: state, authority });
   }))))); }
   async initialize(onPhase?: (phase: "opening" | "migration") => void) { onPhase?.("opening"); return this.revision.remember(await this.scope.read(() => this.read())); }
-  async replace(state: PlanningRepositoryState, expected?: SnapshotAuthority) {
+  async replace(state: PlanningRepositoryState, expected?: SnapshotAuthority, taskDependency?: SnapshotAuthority) {
     const snapshot = copy(state), authority = copy(expected); validatePlanning(snapshot);
-    const committed = await this.scope.run(() => this.db.transaction<SnapshotAuthority>("readwrite", tx => this.revision.writeIn(tx, authority, next => {
-      goals(this.db).replaceIn(tx, snapshot.lifeGoals); months(this.db).replaceIn(tx, snapshot.monthlyOutcomes); weeks(this.db).replaceIn(tx, snapshot.weeklyFocuses);
-      tx.result(next);
-    })));
+    const dependency = copy(taskDependency);
+    const committed = await this.scope.run(() => this.db.transaction<SnapshotAuthority>("readwrite", tx => {
+      const replace = () => this.revision.writeIn(tx, authority, next => {
+        goals(this.db).replaceIn(tx, snapshot.lifeGoals);
+        months(this.db).replaceIn(tx, snapshot.monthlyOutcomes);
+        weeks(this.db).replaceIn(tx, snapshot.weeklyFocuses);
+        tx.result(next);
+      });
+      if (!dependency) { replace(); return; }
+      new LocalRevisions<Task[]>(this.db, "tasks").readIn(tx, actual => {
+        if (dependency.owner !== actual.owner || dependency.version !== actual.version || dependency.domain !== actual.domain) {
+          throw new LocalStorageError("authority-mismatch");
+        }
+        if (dependency.revision !== actual.revision) throw new LocalStorageError("revision-conflict");
+        replace();
+      });
+    }));
     this.revision.rememberUnchanged(state, snapshot, committed);
   }
   subscribe(listener: (event: PlanningRepositoryEvent) => void) { return this.scope.watch(() => this.read(), value => listener({ type: "planning", state: this.revision.remember(value) }), error => listener({ type: "error", error })); }

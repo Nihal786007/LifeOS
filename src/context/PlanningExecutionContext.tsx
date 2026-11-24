@@ -12,6 +12,7 @@ import {
 import { useOptionalWorkspace } from "../workspace/workspaceContext";
 import { useDataServices } from "../data/DataServicesContext";
 import type { TaskExecutionOutcome, TaskExecutionStatus } from "../data/tasks/taskExecutionBoundary";
+import type { ParentExecutionCommand } from "../data/tasks/taskExecutionBoundary";
 const IDLE_EXECUTION: TaskExecutionStatus = Object.freeze({ phase: "idle" });
 const noExecutionSubscription = () => () => undefined;
 const idleExecutionSnapshot = () => IDLE_EXECUTION;
@@ -233,11 +234,12 @@ export function PlanningExecutionProvider({
   children: ReactNode;
 }) {
   const workspace = useOptionalWorkspace();
-  const { taskRepository } = useDataServices();
+  const { taskRepository, planningRepository } = useDataServices();
   const localExecution = workspace?.identity.kind === "local" ? taskRepository.execution : undefined;
   if (localExecution && localExecution.owner !== workspace?.key) throw new Error("Task execution workspace does not match");
   const taskExecutionStatus = useSyncExternalStore(localExecution?.subscribe ?? noExecutionSubscription,
     localExecution?.getStatus ?? idleExecutionSnapshot, localExecution?.getStatus ?? idleExecutionSnapshot);
+  const executionLabel = taskExecutionStatus.parent ? "Planning execution" : "Task execution";
   const {
     lifeGoals,
   } = useLifeGoals();
@@ -252,6 +254,7 @@ export function PlanningExecutionProvider({
   } = useWeeklyPlanning();
 
   const {
+    planningState,
     replacePlanningState,
   } = usePlanningState();
 
@@ -263,6 +266,21 @@ export function PlanningExecutionProvider({
   // ==========================================
   // Current Planning State
   // ==========================================
+
+  function dispatchParent(parent: ParentExecutionCommand["parent"], id: number, action: ParentExecutionCommand["action"]) {
+    if (!workspace || !localExecution?.executeParent) return false;
+    workspace.assertCurrent();
+    const taskAuthority = taskRepository.revision?.authorityOf(tasks);
+    const planAuthority = planningRepository.revision?.authorityOf(planningState);
+    if (!taskAuthority || !planAuthority) throw new Error("Review the latest saved Planning and Tasks before trying again.");
+    const command = { operationId: crypto.randomUUID(), parent, id, action, tasks: taskAuthority, planning: planAuthority };
+    void localExecution.executeParent(command, workspace).then(outcome => {
+      if (outcome.status === "unknown" && workspace.isCurrent()) {
+        void localExecution.reconcileParent?.(command, workspace).catch(() => undefined);
+      }
+    });
+    return true;
+  }
 
   function getState(): PlanningState {
     workspace?.assertCurrent();
@@ -286,11 +304,18 @@ export function PlanningExecutionProvider({
   function applyState(
     state: PlanningState
   ) {
-    replacePlanningState({
+    const snapshot = {
       lifeGoals: state.lifeGoals,
       monthlyOutcomes: state.monthlyTargets,
       weeklyFocuses: state.weeklyTargets,
-    });
+    };
+    if (localExecution && state.tasks === tasks) {
+      const taskDependency = taskRepository.revision?.authorityOf(tasks);
+      if (!taskDependency) throw new Error("Review the latest saved Tasks before changing Planning.");
+      replacePlanningState(snapshot, taskDependency);
+      return true;
+    }
+    replacePlanningState(snapshot);
 
     return replaceTasks(
       state.tasks
@@ -700,6 +725,7 @@ export function PlanningExecutionProvider({
   function completeWeeklyTarget(
     weeklyTargetId: number
   ) {
+    if (dispatchParent("week", weeklyTargetId, "complete")) return;
     const result =
       ExecutionCoordinator.completeWeeklyTarget(
         getState(),
@@ -714,6 +740,7 @@ export function PlanningExecutionProvider({
   function uncompleteWeeklyTarget(
     weeklyTargetId: number
   ) {
+    if (dispatchParent("week", weeklyTargetId, "reopen")) return;
     const result =
       ExecutionCoordinator.uncompleteWeeklyTarget(
         getState(),
@@ -728,6 +755,7 @@ export function PlanningExecutionProvider({
   function deleteWeeklyTarget(
     weeklyTargetId: number
   ) {
+    if (dispatchParent("week", weeklyTargetId, "delete")) return;
     const result =
       ExecutionCoordinator.deleteWeeklyTarget(
         getState(),
@@ -746,6 +774,7 @@ export function PlanningExecutionProvider({
   function completeMonthlyTarget(
     monthlyTargetId: number
   ) {
+    if (dispatchParent("month", monthlyTargetId, "complete")) return;
     const result =
       ExecutionCoordinator.completeMonthlyTarget(
         getState(),
@@ -760,6 +789,7 @@ export function PlanningExecutionProvider({
   function uncompleteMonthlyTarget(
     monthlyTargetId: number
   ) {
+    if (dispatchParent("month", monthlyTargetId, "reopen")) return;
     const result =
       ExecutionCoordinator.uncompleteMonthlyTarget(
         getState(),
@@ -774,6 +804,7 @@ export function PlanningExecutionProvider({
   function deleteMonthlyTarget(
     monthlyTargetId: number
   ) {
+    if (dispatchParent("month", monthlyTargetId, "delete")) return;
     const result =
       ExecutionCoordinator.deleteMonthlyTarget(
         getState(),
@@ -792,6 +823,7 @@ export function PlanningExecutionProvider({
   function completeLifeGoal(
     goalId: number
   ) {
+    if (dispatchParent("goal", goalId, "complete")) return;
     const result =
       ExecutionCoordinator.completeLifeGoal(
         getState(),
@@ -806,6 +838,7 @@ export function PlanningExecutionProvider({
   function uncompleteLifeGoal(
     goalId: number
   ) {
+    if (dispatchParent("goal", goalId, "reopen")) return;
     const result =
       ExecutionCoordinator.uncompleteLifeGoal(
         getState(),
@@ -820,6 +853,7 @@ export function PlanningExecutionProvider({
   function deleteLifeGoal(
     goalId: number
   ) {
+    if (dispatchParent("goal", goalId, "delete")) return;
     const result =
       ExecutionCoordinator.deleteLifeGoal(
         getState(),
@@ -870,7 +904,7 @@ export function PlanningExecutionProvider({
       }}
     >
       {localExecution && taskExecutionStatus.phase !== "idle" && <p role={taskExecutionStatus.phase === "failed" || taskExecutionStatus.phase === "unknown" ? "alert" : "status"} className="px-4 py-2 text-sm text-lifeos-text-secondary">
-        {taskExecutionStatus.phase === "saving" ? "Saving Task execution…" : taskExecutionStatus.phase === "failed" ? "Task execution was not saved. Existing saved data was preserved." : taskExecutionStatus.phase === "unknown" ? "Task execution may have completed. Reconcile the operation before retrying." : taskExecutionStatus.phase === "recovered" ? "Previously committed Task execution was verified on this device." : "Task execution saved on this device."}
+        {taskExecutionStatus.phase === "saving" ? `Saving ${executionLabel}…` : taskExecutionStatus.phase === "failed" ? `${executionLabel} was not saved. Existing saved data was preserved.` : taskExecutionStatus.phase === "unknown" ? `${executionLabel} may have completed. Reconcile the operation before retrying.` : taskExecutionStatus.phase === "recovered" ? `Previously committed ${executionLabel} was verified on this device.` : `${executionLabel} saved on this device.`}
       </p>}
       {children}
     </PlanningExecutionContext.Provider>

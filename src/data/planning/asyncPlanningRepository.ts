@@ -34,7 +34,7 @@ export interface AsyncPlanningRepository {
     onPhase?: (phase: "opening" | "migration") => void
   ): Promise<PlanningRepositoryState>;
 
-  replace(state: PlanningRepositoryState, expected?: SnapshotAuthority): Promise<void>;
+  replace(state: PlanningRepositoryState, expected?: SnapshotAuthority, taskDependency?: SnapshotAuthority): Promise<void>;
 
   subscribe(
     listener: (event: PlanningRepositoryEvent) => void

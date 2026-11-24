@@ -16,6 +16,7 @@ import type {
   PlanningRepositoryState,
 } from "../data/planning/asyncPlanningRepository";
 import { isRevisionConflict } from "../data/revisionAuthority";
+import type { SnapshotAuthority } from "../data/revisionAuthority";
 
 interface PlanningStateContextValue {
   planningState: PlanningRepositoryState;
@@ -23,7 +24,7 @@ interface PlanningStateContextValue {
     phase: PlanningPersistencePhase;
     error: string | null;
   };
-  replacePlanningState(state: PlanningRepositoryState): void;
+  replacePlanningState(state: PlanningRepositoryState, taskDependency?: SnapshotAuthority): void;
 }
 
 const EMPTY_PLANNING_STATE: PlanningRepositoryState = {
@@ -123,7 +124,7 @@ export function PlanningStateProvider({
     return () => { active = false; ticket++; stop(); };
   }, [planningRepository, taskRepository]);
 
-  function replacePlanningState(nextState: PlanningRepositoryState) {
+  function replacePlanningState(nextState: PlanningRepositoryState, taskDependency?: SnapshotAuthority) {
     if (!mountedRef.current) return;
     const authority = planningRepository.revision?.authorityOf(planningState);
     if (planningRepository.revision && !authority) {
@@ -142,7 +143,7 @@ export function PlanningStateProvider({
     watchBlockedAfterFailureRef.current = false;
     setPlanningState(nextState);
 
-    void (planningRepository.revision ? planningRepository.replace(nextState, authority) : planningRepository.replace(nextState)).then(() => {
+    void (planningRepository.revision ? planningRepository.replace(nextState, authority, taskDependency) : planningRepository.replace(nextState)).then(() => {
       if (!mountedRef.current || version !== replacementVersionRef.current) {
         return;
       }

@@ -14,6 +14,27 @@ async function ready(h: Awaited<ReturnType<typeof mountWorkspace>>) {
   }
   assert.fail("Canonical provider hydration did not settle");
 }
+test("mounted explicit Goal completion uses the local transaction and refreshes committed children", async t => {
+  const f = executionFixture(t), bundle = f.make(), h = await mountWorkspace();
+  await f.seed(bundle, true);
+  try {
+    await h.render(localA, bundle.services);
+    await ready(h);
+    await h.flush(() => h.value().planning.completeLifeGoal(1));
+    await h.flush(() => bundle.settle());
+    for (let i = 0; i < 100 && !h.value().tasks[0].completed; i++) {
+      await h.flush(() => new Promise<void>(resolve => setImmediate(resolve)));
+    }
+    assert.equal(h.value().tasks[0].completed, true);
+    assert.equal(h.value().tasks[1].completed, false);
+    assert.match(h.text(), /Planning execution saved on this device/);
+    const history = await h.flush(() => bundle.services.executionHistoryRepository.readCurrent());
+    assert.equal(history.filter(row => row.type === "life_goal_completed").length, 1);
+    assert.equal(h.value().xp, history.reduce((total, row) => total + row.xpAwarded, 0));
+    assert.equal(h.networkCalls(), 0);
+    assert.deepEqual(h.errors, []);
+  } finally { await h.close(); }
+});
 test("mounted local completion reports saved only after atomic commit and hydrates canonical History/XP", async t => {
   const f = executionFixture(t); const b = f.make(); await f.seed(b); const h = await mountWorkspace();
   try {
