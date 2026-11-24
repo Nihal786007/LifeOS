@@ -18,6 +18,8 @@ export interface LocalDatabaseOptions {
   requireNew?: boolean;
   /** Opening an already selected workspace must not create an empty replacement. */
   requireExisting?: boolean;
+  /** A Personal shell update must not run a workspace migration on startup. */
+  requireCurrentSchema?: boolean;
   /** Match a persistent first-run reservation across interrupted creation. */
   creationTicket?: string;
 }
@@ -79,6 +81,7 @@ export class LocalWorkspaceDatabase {
       upgrade: (database, transaction, oldVersion, fail) => {
         if (this.options.requireNew && oldVersion !== 0) throw new LocalStorageError("constraint");
         if (this.options.requireExisting && oldVersion === 0) throw new LocalStorageError("schema-mismatch");
+        if (this.options.requireCurrentSchema && oldVersion !== 0) throw new LocalStorageError("schema-mismatch");
         created = oldVersion === 0;
         if (oldVersion > 3) throw new LocalStorageError("version-mismatch");
         if (oldVersion === 0) {

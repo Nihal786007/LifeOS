@@ -73,6 +73,28 @@ test("missing and incompatible selector metadata fail closed", async t => {
   db.close();
 });
 
+test("opening Personal Mode directly cannot upgrade a workspace from an older schema", async t => {
+  const f = indexedFixture(t), registry = new PersonalRegistry(f.factory);
+  if (localA.kind !== "local") throw Error("Expected the disposable local workspace identity");
+  await registry.reopen();
+  const previous = await f.native(localDatabaseName(localA), 1,
+    db => db.createObjectStore("synthetic-original").add("untouched", "proof"));
+  previous.close();
+  const selection = await f.native(name);
+  const saved = { version: 1, revision: 7, active: localA.workspaceId, creating: null, previous: null };
+  await nativeTransaction(selection, "selection", "readwrite", tx => tx.objectStore("selection").put(saved, "current"));
+  selection.close();
+  await assert.rejects(registry.reopen(), hasCode("schema-mismatch"));
+  assert.deepEqual(await registry.read(), saved);
+  const unchanged = await f.native(localDatabaseName(localA));
+  assert.equal(unchanged.version, 1);
+  assert.equal(await nativeTransaction(unchanged, "synthetic-original", "readonly", (tx, finish) => {
+    const request = tx.objectStore("synthetic-original").get("proof");
+    request.onsuccess = () => finish(request.result);
+  }), "untouched");
+  unchanged.close();
+});
+
 test("storage denial fails closed and startup cannot use a cloud identity or fetch", async t => {
   const f = indexedFixture(t);
   const fetch = t.mock.method(globalThis, "fetch", async () => { throw Error("Unexpected network"); });

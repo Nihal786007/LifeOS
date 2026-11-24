@@ -2,14 +2,16 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { fileURLToPath } from "node:url";
+import { buildPersonalPwa } from "./personal-app/pwa/buildPersonalPwa";
 
 const bindings = fileURLToPath(new URL("./personal-app/disconnectedRuntime.ts", import.meta.url));
 const cloudBoundaries = /(?:\/auth\/AuthContext|\/data\/account\/AccountDataContext|\/googleCalendar\/GoogleCalendarContext|\/database\/createLifeOSPowerSyncDatabase)(?:\.tsx?)?$/;
 
 export default defineConfig({
   root: fileURLToPath(new URL("./personal-app", import.meta.url)),
+  base: "/personal/",
   envDir: false,
-  publicDir: false,
+  publicDir: "pwa-assets",
   plugins: [{
     name: "personal-local-runtime",
     enforce: "pre",
@@ -23,8 +25,8 @@ export default defineConfig({
         this.error("A cloud module entered Personal Mode");
       }
     },
-  }, react(), tailwindcss()],
-  server: { host: "127.0.0.1", port: 5195, strictPort: true },
-  preview: { host: "127.0.0.1", port: 5195, strictPort: true },
+  }, react(), tailwindcss(), buildPersonalPwa()],
+  server: { host: "127.0.0.1", port: 5196, strictPort: true },
+  preview: { host: "127.0.0.1", port: 5196, strictPort: true },
   build: { outDir: "../dist-personal", emptyOutDir: true },
 });

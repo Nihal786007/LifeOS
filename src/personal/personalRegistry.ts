@@ -120,7 +120,7 @@ export class PersonalRegistry {
   private async open(selection: Selection): Promise<PersonalSelection> {
     if (!selection.active) return { selection, workspace: null };
     const workspace = createLocalDataServices(localWorkspaceIdentity(selection.active), {
-      factory: this.getFactory(), requireExisting: true,
+      factory: this.getFactory(), requireExisting: true, requireCurrentSchema: true,
     });
     try {
       await workspace.initialize();
@@ -135,7 +135,7 @@ export class PersonalRegistry {
     const reserved = selection.creating;
     if (!reserved) return this.open(selection);
     const workspace = createLocalDataServices(localWorkspaceIdentity(reserved.id), {
-      factory: this.getFactory(), creationTicket: reserved.ticket,
+      factory: this.getFactory(), creationTicket: reserved.ticket, requireCurrentSchema: true,
     });
     try {
       await workspace.initialize();

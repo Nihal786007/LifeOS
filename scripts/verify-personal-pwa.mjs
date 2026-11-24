@@ -1,0 +1,60 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { gzipSync } from "node:zlib";
+import { containsBundleExposure } from "./ci/security-check.mjs";
+
+const dist = "dist-personal";
+const buffer = name => readFile(join(dist, name));
+const hash = bytes => createHash("sha256").update(bytes).digest("hex");
+const release = JSON.parse(await buffer("personal-release.json"));
+const { id, scope, schema, files } = release;
+assert.equal(scope, "/personal/");
+assert.ok(Number.isSafeInteger(schema) && schema > 0);
+assert.match(id, /^[a-f0-9]{64}$/);
+assert.deepEqual((await readdir(dist)).sort(),
+  ["assets", "icon-192.png", "icon-512.png", "icon-maskable.png", "index.html", "manifest.webmanifest", "personal-release.json", "service-worker.js"]);
+const assets = (await readdir(join(dist, "assets"))).map(name => "assets/" + name);
+assert.deepEqual(Object.keys(files).sort(), [
+  "icon-192.png", "icon-512.png", "icon-maskable.png", "index.html", "manifest.webmanifest", ...assets,
+].sort());
+const worker = await buffer("service-worker.js");
+const template = worker.toString().slice(worker.indexOf(10) + 1);
+assert.equal(worker.toString().split("\n")[0], "const RELEASE = " + JSON.stringify(release) + ";");
+assert.equal(id, hash(JSON.stringify({ scope, schema, files }) + template));
+assert.doesNotMatch(template, /\b(?:skipWaiting|clients\.claim|deleteDatabase)\s*\(/);
+assert.equal(containsBundleExposure(worker.toString()), false);
+
+const manifest = JSON.parse(await buffer("manifest.webmanifest"));
+assert.deepEqual([manifest.id, manifest.start_url, manifest.scope, manifest.display], [scope, scope, scope, "standalone"]);
+assert.deepEqual(manifest.icons.map(icon => [icon.src, icon.sizes, icon.purpose]), [
+  ["icon-192.png", "192x192", "any"], ["icon-512.png", "512x512", "any"], ["icon-maskable.png", "512x512", "maskable"],
+]);
+for (const icon of manifest.icons) {
+  const bytes = await buffer(icon.src);
+  assert.equal(bytes.subarray(1, 4).toString(), "PNG");
+  assert.equal(bytes.readUInt32BE(16) + "x" + bytes.readUInt32BE(20), icon.sizes);
+}
+
+let cachedBytes = 0;
+const allBuffers = new Map();
+for (const [name, digest] of Object.entries(files)) {
+  assert.match(name, /^(?:assets\/[a-zA-Z0-9_.-]+|index\.html|manifest\.webmanifest|icon-(192|512|maskable)\.png)$/);
+  const result = await buffer(name);
+  assert.equal(hash(result), digest, name + " matches its release checksum");
+  if (!name.endsWith(".png")) assert.equal(containsBundleExposure(result.toString()), false, name + " contains a restricted marker");
+  allBuffers.set(name, result);
+  cachedBytes += result.length;
+}
+
+const html = allBuffers.get("index.html").toString();
+assert.match(html, /connect-src 'none'/);
+assert.match(html, /worker-src 'self'/);
+const initial = [...html.matchAll(/(?:href|src)="\/personal\/(assets\/[^"]+)"/g)].map(match => match[1]);
+assert.ok(initial.some(name => name.endsWith(".js")));
+assert.ok(initial.some(name => name.endsWith(".css")));
+const entryBytes = initial.reduce((total, name) => total + allBuffers.get(name).length, 0);
+const entryGzipBytes = initial.reduce((total, name) => total + gzipSync(allBuffers.get(name)).length, 0);
+console.log(JSON.stringify({ id, scope, schema, shellFiles: allBuffers.size, cachedBytes, entryBytes, entryGzipBytes }));
+console.log("Personal PWA release checksums, icons, runtime scope, shell and security checks passed.");

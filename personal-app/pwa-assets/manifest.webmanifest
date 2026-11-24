@@ -1,0 +1,16 @@
+{
+  "id": "/personal/",
+  "name": "LifeOS Personal",
+  "short_name": "LifeOS",
+  "description": "Your local workspace for planning, habits and focused work.",
+  "start_url": "/personal/",
+  "scope": "/personal/",
+  "display": "standalone",
+  "theme_color": "#111827",
+  "background_color": "#111827",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

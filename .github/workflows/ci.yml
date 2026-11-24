@@ -58,15 +58,18 @@ jobs:
       - name: Typecheck isolated real-application demo
         run: npx --no-install tsc --noEmit -p real-app-demo/tsconfig.json
 
-      - name: Run all deterministic tests (1202, including the Personal morning brief)
+      - name: Typecheck isolated Personal application
+        run: npx --no-install tsc --noEmit -p personal-app/tsconfig.json
+
+      - name: Run all deterministic tests (1212, including the Personal PWA worker)
         run: |
           mapfile -d '' test_files < <(git ls-files -z 'tests/**/*.test.ts')
           test "${#test_files[@]}" -gt 0
           node --experimental-strip-types --experimental-specifier-resolution=node \
             --test --test-reporter=tap "${test_files[@]}" | tee "$RUNNER_TEMP/lifeos-tests.tap"
           # Review/update this baseline deliberately when adding or removing tests.
-          grep -qx '# tests 1202' "$RUNNER_TEMP/lifeos-tests.tap"
-          grep -qx '# pass 1202' "$RUNNER_TEMP/lifeos-tests.tap"
+          grep -qx '# tests 1212' "$RUNNER_TEMP/lifeos-tests.tap"
+          grep -qx '# pass 1212' "$RUNNER_TEMP/lifeos-tests.tap"
           grep -qx '# skipped 0' "$RUNNER_TEMP/lifeos-tests.tap"
 
       - name: Run real-application demo integration tests (27, zero skipped)
@@ -155,6 +158,11 @@ jobs:
 
       - name: Verify isolated demo components, security boundaries and bundle
         run: node scripts/verify-real-app-demo.mjs
+
+      - name: Build and verify isolated Personal PWA (no deployment)
+        run: |
+          npx --no-install vite build --config vite.personal.config.ts
+          node scripts/verify-personal-pwa.mjs
 
       - name: Check changed-file whitespace
         env:
