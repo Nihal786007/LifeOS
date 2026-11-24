@@ -30,6 +30,7 @@ export interface PersonalAppearance {
 }
 
 export const MAX_PHOTO_BYTES = 3 * 1024 * 1024;
+export const MIN_GLASS_OPACITY = 66;
 const imageTypes = ["image/jpeg", "image/png", "image/webp"];
 export const photoFormats = imageTypes.join(",");
 const shade: Record<Palette, string> = { light: "#eef3f8", dark: "#101722" };
@@ -42,6 +43,11 @@ export function defaultBackdrop(palette: Palette): Backdrop {
 export function defaultAppearance(): PersonalAppearance {
   return { light: defaultBackdrop("light"), dark: defaultBackdrop("dark"), accent: "ocean",
     density: "comfortable", motion: "system", glass: false, opacity: 100, sidebarOpacity: 100 };
+}
+
+export function wallpaperGlass(appearance: PersonalAppearance, palette: Palette): PersonalAppearance {
+  return { ...appearance, glass: true, opacity: 68, sidebarOpacity: 70,
+    [palette]: { ...appearance[palette], fit: "cover", dim: 0, blur: 0 } };
 }
 
 const object = (value: unknown): Record<string, unknown> =>
@@ -65,8 +71,9 @@ export function normalizeAppearance(value: unknown): PersonalAppearance {
   const input = object(value);
   return { light: backdrop(input.light, "light"), dark: backdrop(input.dark, "dark"),
     accent: accents.find(choice => input.accent === choice) ?? "ocean", density: input.density === "compact" ? "compact" : "comfortable",
-    motion: input.motion === "reduced" ? "reduced" : "system", glass: input.glass === true, opacity: number(input.opacity, 94, 100, 100),
-    sidebarOpacity: number(input.sidebarOpacity, 85, 100, 100) };
+    motion: input.motion === "reduced" ? "reduced" : "system", glass: input.glass === true,
+    opacity: number(input.opacity, MIN_GLASS_OPACITY, 100, 100),
+    sidebarOpacity: number(input.sidebarOpacity, MIN_GLASS_OPACITY, 100, 100) };
 }
 
 export const accentColors: Record<Palette, Record<Accent, string>> = {
@@ -98,10 +105,9 @@ export function background(scene: Backdrop, palette: Palette) {
   }
 }
 
-export function scrimOpacity(scene: Backdrop, palette: Palette) {
-  // Foreground text can sit outside cards. Bound every user image to a
-  // conservative luminance range using the existing dark/light page color.
-  const strength = palette === "dark" ? .84 : .85;
+export function scrimOpacity(scene: Backdrop, palette: Palette, glass = false) {
+  // In photo glass mode the translucent surfaces provide the remaining tint.
+  const strength = scene.scene === "photo" && glass ? .46 : palette === "dark" ? .84 : .85;
   if (scene.scene === "default") return 0;
   if (scene.scene === "aurora" || scene.scene === "dusk" || scene.scene === "paper") return .20 + scene.dim * .008;
   return strength + (1 - strength) * scene.dim / 100;

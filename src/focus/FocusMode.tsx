@@ -175,7 +175,7 @@ export default function FocusMode({ orchestrator, controller, initialTaskId, onC
         )}
 
         {controller.session && controller.task && (
-          <section className="mx-auto mt-10 max-w-3xl text-center">
+          <section data-focus-timer="" className="mx-auto mt-10 max-w-3xl text-center">
             <p className="lifeos-page-eyebrow">{controller.session.status === "running" ? "Focused now" : "Session paused"}</p>
             <h2 className="mt-4 text-3xl font-bold sm:text-5xl">{controller.task.title}</h2>
             {relationship && (relationship.weeklyTarget || relationship.monthlyTarget || relationship.lifeGoal) && (

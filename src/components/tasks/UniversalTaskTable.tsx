@@ -76,7 +76,7 @@ export default function UniversalTaskTable({
     tasks.length === 0
   ) {
     return (
-      <div
+      <div data-wallpaper-surface=""
         className={`
           rounded-xl
           border
@@ -105,6 +105,7 @@ export default function UniversalTaskTable({
     <div
       role="region"
       aria-label="Task table"
+      data-wallpaper-surface=""
       tabIndex={0}
       className="
         overflow-x-auto

@@ -66,7 +66,7 @@ export function PersonalAppearanceProvider({ children }: { children: ReactNode }
         {photo && <img ref={picture} alt="" draggable={false} style={{ objectFit: active.fit,
           objectPosition: position, transformOrigin: position, transform: `scale(${active.scale / 100})`,
           filter: `blur(${active.blur}px) brightness(${active.brightness}%)` }} />}
-        <div className="aurora-scrim" style={{ opacity: scrimOpacity(active, resolvedTheme) }} />
+        <div className="aurora-scrim" style={{ opacity: scrimOpacity(active, resolvedTheme, draft.glass) }} />
       </div>
       <div className="aurora-content">{children}</div>
     </div>

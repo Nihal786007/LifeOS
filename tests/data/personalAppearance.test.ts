@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { IDBObjectStore } from "fake-indexeddb";
 import { indexedFixture } from "./localIndexedDBFixtures.ts";
 import { APPEARANCE_DATABASE, readOrSaveAppearance } from "../../src/personal/appearance/appearanceStorage.ts";
-import { accentColors, defaultAppearance, normalizeAppearance, scrimOpacity } from "../../src/personal/appearance/appearancePreferences.ts";
+import { accentColors, defaultAppearance, MIN_GLASS_OPACITY, normalizeAppearance, scrimOpacity, wallpaperGlass } from "../../src/personal/appearance/appearancePreferences.ts";
 import { wallpaperDimensions } from "../../src/personal/appearance/wallpaperImage.ts";
 
 test("Personal appearance restricts custom data to the supported colors, ranges and choices", () => {
@@ -17,12 +17,18 @@ test("Personal appearance restricts custom data to the supported colors, ranges 
   assert.equal(result.light.x, 100);
   assert.equal(result.light.blur, 12);
   assert.equal(result.dark.secondColor, "#123456");
-  assert.equal(result.opacity, 94);
-  assert.equal(result.sidebarOpacity, 85);
+  assert.equal(result.opacity, MIN_GLASS_OPACITY);
+  assert.equal(result.sidebarOpacity, MIN_GLASS_OPACITY);
   assert.equal(result.light.scale, 175);
   assert.equal(result.dark.scale, 100);
   assert.equal(normalizeAppearance({}).sidebarOpacity, 100);
   assert.equal(result.accent, "ocean");
+  const glass = wallpaperGlass({ ...result, accent: "jade" }, "dark");
+  assert.equal(glass.accent, "jade");
+  assert.equal(glass.light, result.light);
+  assert.equal(glass.dark.fit, "cover");
+  assert.equal(glass.dark.dim, 0);
+  assert.ok(glass.glass && glass.opacity < 80 && glass.sidebarOpacity < 80);
 });
 
 test("Personal appearance persists light and dark preferences and binary photos separately from workspaces", async t => {
@@ -102,13 +108,20 @@ test("photo scrims keep the Personal accent and muted text readable against extr
   for (const palette of ["dark", "light"] as const) {
     const tone = palette === "dark" ? [16,20,28] : [244,246,249];
     const opposite = palette === "dark" ? 255 : 0;
-    const alpha = scrimOpacity({ ...defaultAppearance()[palette], scene: "photo", dim: 0 }, palette);
-    const background = luminance(tone.map(value => alpha * value + (1 - alpha) * opposite));
+    const photo = { ...defaultAppearance()[palette], scene: "photo" as const, dim: 0 };
+    const solid = scrimOpacity(photo, palette);
+    const glass = scrimOpacity(photo, palette, true);
+    assert.ok(1 - glass > .5, "The wallpaper remains visible between surfaces");
+    const surface = MIN_GLASS_OPACITY / 100;
+    const mixes = [solid, glass + (1 - glass) * surface];
     const muted = palette === "dark" ? "#a0aec0" : "#3c4e65";
     for (const hex of [muted, ...Object.values(accentColors[palette])]) {
       const foreground = luminance(hex.slice(1).match(/../g)!.map(value => Number.parseInt(value, 16)));
-      const ratio = (Math.max(foreground, background) + .05) / (Math.min(foreground, background) + .05);
-      assert.ok(ratio >= 4.5, palette + " " + hex + " " + ratio);
+      for (const alpha of mixes) {
+        const background = luminance(tone.map(value => alpha * value + (1 - alpha) * opposite));
+        const ratio = (Math.max(foreground, background) + .05) / (Math.min(foreground, background) + .05);
+        assert.ok(ratio >= 4.5, palette + " " + hex + " " + ratio);
+      }
     }
   }
 });

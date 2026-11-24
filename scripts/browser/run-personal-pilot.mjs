@@ -239,12 +239,16 @@ try {
   }
   async function captureOverview() {
     if (!screenshots) return;
+    const image = await evaluate('document.querySelector(".aurora-wallpaper img")?.src');
     for (const [route, evidence] of [["Dashboard", "Capture inbox"], ["Planning", "Synthetic research portfolio"],
       ["Tasks", "Tasks"], ["Habits", "Synthetic reading"], ["ATLAS brief", "ATLAS morning brief"],
       ["Analytics", "Analytics"], ["Reviews", "Reviews"],
       ["Settings", "Personal settings"], ["Focus", "Start Focus"]]) {
       await click(route);
       await poll(async () => assert.ok(await evaluate(`document.querySelector("main")?.innerText.includes(${JSON.stringify(evidence)})`), route));
+      await verifyWallpaperLayer();
+      assert.equal(await evaluate('document.querySelector(".aurora-wallpaper img").src'), image);
+      assert.equal(await evaluate('document.querySelector(".aurora-root").dataset.glass'), "on");
       await screenshot(route.toLowerCase().replaceAll(" ", "-"));
       if (route === "Settings") {
         await evaluate('document.getElementById("personal-appearance").scrollIntoView({ block: "start" })');
@@ -429,10 +433,12 @@ try {
     await verifyWallpaperLayer();
     assert.deepEqual(await interfaceState(), unchangedInterface);
     await evaluate('document.querySelector(".aurora-studio details").open = true');
-    await evaluate('[...document.querySelectorAll(".aurora-studio label")].find(el => el.innerText.includes("Glass surfaces")).querySelector("input").click()');
+    await click("Wallpaper glass");
+    assert.ok(await evaluate('Number(getComputedStyle(document.querySelector(".aurora-scrim")).opacity) < .5'));
     await screenshot("custom-glass");
     await click("High readability");
     await screenshot("high-readability");
+    await click("Wallpaper glass");
     await fill('input[aria-label="Dim wallpaper"]', "14");
     await fill('input[aria-label="Wallpaper zoom"]', "125");
     await fill('input[aria-label="Horizontal position"]', "31");
@@ -440,8 +446,8 @@ try {
     await fill('input[aria-label="Brightness"]', "85");
     const sidebar = 'document.querySelector("[data-aurora-sidebar]")';
     const opaque = await evaluate(`getComputedStyle(${sidebar}).backgroundColor`);
-    await fill('input[aria-label="Sidebar opacity"]', "91");
-    await fill('input[aria-label="Card opacity"]', "96");
+    await fill('input[aria-label="Sidebar opacity"]', "69");
+    await fill('input[aria-label="Card opacity"]', "72");
     await poll(async () => assert.notEqual(await evaluate(`getComputedStyle(${sidebar}).backgroundColor`), opaque));
     assert.equal(await evaluate('document.querySelector(".aurora-wallpaper img").style.transform'), "scale(1.25)");
     assert.deepEqual(await interfaceState(), unchangedInterface);
@@ -451,7 +457,7 @@ try {
     assert.equal(saved.scene, "photo");
     assert.equal(saved.light, "paper");
     assert.equal(saved.accent, "violet");
-    assert.deepEqual([saved.scale, saved.x, saved.blur, saved.brightness, saved.opacity, saved.sidebarOpacity], [125, 31, 2, 85, 96, 91]);
+    assert.deepEqual([saved.scale, saved.x, saved.blur, saved.brightness, saved.opacity, saved.sidebarOpacity], [125, 31, 2, 85, 72, 69]);
     assert.ok(saved.photoBytes > 0 && saved.photoBytes <= 3 * 1024 * 1024);
     await click("Check for update");
     await see("This installation is up to date.");
@@ -539,6 +545,8 @@ try {
   await click("Select Every Day");
   await click("Add Habit");
   await see("Synthetic reading");
+  await poll(async () => assert.ok((await inventory(initialWorkspace)).some(row =>
+    row.collection === "habit-definitions" && row.value.record.name === "Synthetic reading")));
   const today = await evaluate('new Intl.DateTimeFormat("sv-SE").format(new Date())');
   const habitDay = match("Synthetic reading, " + today);
   await click("Synthetic reading, " + today);

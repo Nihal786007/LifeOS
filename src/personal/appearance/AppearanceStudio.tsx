@@ -3,7 +3,7 @@ import Button from "../../components/ui/Button";
 import Card from "../../components/ui/Card";
 import { useTheme } from "../../theme/themeContext";
 import { usePersonalAppearance } from "./appearanceContext";
-import { accentColors, accents, background, defaultAppearance, defaultBackdrop, photoFormats, scenes, type Backdrop, type Palette, type Scene } from "./appearancePreferences";
+import { accentColors, accents, background, defaultAppearance, defaultBackdrop, MIN_GLASS_OPACITY, photoFormats, scenes, wallpaperGlass, type Backdrop, type Palette, type PersonalAppearance, type Scene } from "./appearancePreferences";
 import { optimizeWallpaper } from "./wallpaperImage";
 
 const labels: Record<Scene, string> = {
@@ -36,7 +36,11 @@ export function AppearanceStudio() {
     setImporting(true); setImageMessage("");
     try {
       const photo = await optimizeWallpaper(file);
-      if (request === generation.current) change({ scene: "photo", photo });
+      if (request === generation.current) {
+        const next: PersonalAppearance = { ...draft, [palette]: { ...scene, scene: "photo", photo } };
+        const untouched = !scene.photo && !draft.glass && draft.opacity === 100 && draft.sidebarOpacity === 100;
+        setDraft(untouched ? wallpaperGlass(next, palette) : next);
+      }
     }
     catch { if (request === generation.current) setImageMessage("Image unavailable. Choose a JPEG, PNG or WebP under 12 MB and 24 megapixels."); }
     finally { if (request === generation.current) { queued.current = false; setImporting(false); } }
@@ -78,6 +82,10 @@ export function AppearanceStudio() {
             onChange={event => { const file = event.target.files?.[0]; event.target.value = ""; void upload(file); }} />
         </label>
         {(scene.photo || scene.scene !== "default") && <div className="flex flex-wrap gap-2">
+          {scene.scene === "photo" && <>
+            <Button variant="secondary" onClick={() => setDraft(wallpaperGlass(draft, palette))}>Wallpaper glass</Button>
+            <Button variant="secondary" onClick={() => setDraft({ ...draft, [palette === "dark" ? "light" : "dark"]: { ...scene } })}>Use image in both themes</Button>
+          </>}
           {scene.photo && <Button variant="secondary" onClick={downloadPhoto}>Download wallpaper</Button>}
           {scene.photo && <Button variant="ghost" onClick={() => change({
             scene: scene.scene === "photo" ? "default" : scene.scene, photo: undefined,
@@ -117,16 +125,15 @@ export function AppearanceStudio() {
               </select>
             </label>
             <label className="text-sm">Card opacity {draft.opacity}%
-              <input className="block w-full accent-lifeos-accent" type="range" aria-label="Card opacity" min={94} max={100} value={draft.opacity}
+              <input className="block w-full accent-lifeos-accent" type="range" aria-label="Card opacity" min={MIN_GLASS_OPACITY} max={100} value={draft.opacity}
                 onChange={event => setDraft({ ...draft, opacity: event.target.valueAsNumber })} />
             </label>
             <label className="text-sm">Sidebar opacity {draft.sidebarOpacity}%
-              <input className="block w-full accent-lifeos-accent" type="range" aria-label="Sidebar opacity" min={85} max={100} value={draft.sidebarOpacity}
+              <input className="block w-full accent-lifeos-accent" type="range" aria-label="Sidebar opacity" min={MIN_GLASS_OPACITY} max={100} value={draft.sidebarOpacity}
                 onChange={event => setDraft({ ...draft, sidebarOpacity: event.target.valueAsNumber })} />
             </label>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={draft.glass}
-              onChange={event => setDraft({ ...draft, glass: event.target.checked,
-                opacity: event.target.checked && draft.opacity === 100 ? 96 : draft.opacity })} />Glass surfaces</label>
+              onChange={event => setDraft({ ...draft, glass: event.target.checked })} />Glass surfaces</label>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={draft.motion === "reduced"}
               onChange={event => setDraft({ ...draft, motion: event.target.checked ? "reduced" : "system" })} />Reduce motion</label>
           </div>

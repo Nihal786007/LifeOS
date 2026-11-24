@@ -340,7 +340,7 @@ export default function LifeGoalCard({
   // ==========================================
 
   return (
-    <div className="rounded-3xl border border-lifeos-border bg-lifeos-surface p-6 transition hover:border-lifeos-accent/50">
+    <div data-wallpaper-surface="" className="rounded-3xl border border-lifeos-border bg-lifeos-surface p-6 transition hover:border-lifeos-accent/50">
 
       <div className="flex items-start justify-between gap-4">
 

@@ -934,7 +934,7 @@ export default function Tasks() {
           Search + Smart Quick Add
       ====================================== */}
 
-      <div className="rounded-xl border border-lifeos-border bg-lifeos-surface p-3">
+      <div data-wallpaper-surface="" className="rounded-xl border border-lifeos-border bg-lifeos-surface p-3">
 
         <div className="grid gap-3 xl:grid-cols-[minmax(220px,1fr)_minmax(260px,1.4fr)_130px_150px_auto]">
 

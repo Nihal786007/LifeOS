@@ -75,6 +75,33 @@
 .aurora-hero .lifeos-page-title { font-size: clamp(1.85rem, 4vw, 3.05rem); letter-spacing: -.045em; }
 .aurora-next { border-inline-start: 2px solid var(--lifeos-accent); border-radius: .8rem; background: var(--lifeos-surface); padding: clamp(1rem, 2vw, 1.4rem); }
 .aurora-focus > main, .aurora-focus > div { background: transparent; }
+.aurora-root[data-scene="photo"][data-glass="on"] {
+  --aurora-glass: color-mix(in srgb, var(--lifeos-app) var(--aurora-opacity), transparent);
+  --aurora-glass-edge: color-mix(in srgb, var(--lifeos-accent) 38%, var(--lifeos-border));
+}
+.aurora-root[data-scene="photo"][data-glass="on"] :is(
+  [data-lifeos-card], .lifeos-surface-panel, .lifeos-page-header, [data-wallpaper-surface]
+):not(dialog *, :has(> form)) {
+  background: var(--aurora-glass);
+  border-color: var(--aurora-glass-edge);
+}
+.aurora-root[data-scene="photo"][data-glass="on"] .aurora-hero {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--lifeos-accent) 9%, transparent), transparent 70%),
+    var(--aurora-glass);
+}
+.aurora-root[data-scene="photo"][data-glass="on"] [data-aurora-sidebar] {
+  background-color: color-mix(in srgb, var(--lifeos-app) var(--aurora-sidebar-opacity), transparent);
+  border-color: var(--aurora-glass-edge);
+}
+.aurora-root[data-scene="photo"][data-glass="on"] :is(.aurora-next, .lifeos-surface-panel .lifeos-empty-state) {
+  background: color-mix(in srgb, var(--lifeos-app) 25%, transparent);
+}
+.aurora-root[data-scene="photo"][data-glass="on"] :is(.aurora-hero, .aurora-studio) { backdrop-filter: none; }
+.aurora-root[data-scene="photo"][data-glass="on"] :is(
+  .aurora-focus header, .aurora-focus [data-focus-timer], main .lifeos-page-title
+) {
+  text-shadow: 0 1px 3px var(--lifeos-app), 0 0 7px var(--lifeos-app);
+}
 @media (hover: hover) {
   .aurora-root .aurora-command-trigger:hover, .aurora-settings-links a:hover { background: var(--lifeos-hover); }
   .aurora-root .aurora-settings-links a { transition: background-color 140ms ease, border-color 140ms ease; }

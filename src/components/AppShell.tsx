@@ -67,7 +67,7 @@ export default function AppShell({ currentPage, setCurrentPage, navigationOpen, 
 
       <div inert={drawerActive || undefined} className="flex min-w-0 flex-1 flex-col">
 
-      <header className="relative z-30 flex shrink-0 items-center justify-between border-b border-lifeos-divider bg-lifeos-surface px-4 py-3 lg:hidden">
+      <header data-wallpaper-surface={personalNavigation || undefined} className="relative z-30 flex shrink-0 items-center justify-between border-b border-lifeos-divider bg-lifeos-surface px-4 py-3 lg:hidden">
 
         <button
           type="button"
