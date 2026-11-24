@@ -20,6 +20,7 @@ type SidebarProps = {
   setCurrentPage: (page: string) => void;
   mobileOpen: boolean;
   onClose: () => void;
+  personalNavigation?: boolean;
 };
 
 export default function Sidebar({
@@ -27,6 +28,7 @@ export default function Sidebar({
   setCurrentPage,
   mobileOpen,
   onClose,
+  personalNavigation,
 }: SidebarProps) {
   useEffect(() => {
     if (!mobileOpen) {
@@ -68,7 +70,7 @@ export default function Sidebar({
     },
     {
       id: "atlas",
-      label: "Ask ATLAS",
+      label: personalNavigation ? "ATLAS brief" : "Ask ATLAS",
       icon: <FaRobot />,
     },
     {
@@ -183,7 +185,8 @@ export default function Sidebar({
 
         <div className="space-y-2">
 
-          {menuItems.map((item) => {
+          {(personalNavigation ? [...menuItems.filter(item => item.id !== "calendar" && item.id !== "decisions"),
+            { id: "focus", label: "Focus", icon: <FaFire /> }] : menuItems).map((item) => {
             const active =
               currentPage === item.id;
 

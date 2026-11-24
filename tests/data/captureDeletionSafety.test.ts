@@ -97,7 +97,7 @@ function elements(value: unknown): Node[] {
   const node = value as Node;
   return [node, ...elements(node.props.children)];
 }
-function ui() {
+function ui(workspace?: { identity: { kind: "local" }; key: string; isCurrent(): boolean }) {
   const slots: unknown[] = [], effects: (() => void)[] = [], dependencies = new Map<number, readonly unknown[]>();
   let cursor = 0;
   const writes: number[] = [];
@@ -118,6 +118,7 @@ function ui() {
       if (id.endsWith("/AppContext")) return { useApp: () => app };
       if (id.endsWith("/AuthContext")) return { useAuth: () => auth };
       if (id.endsWith("/AccountDataContext")) return { useAccountData: () => account };
+      if (id.endsWith("/workspaceContext")) return { useOptionalWorkspace: () => workspace ?? null };
       if (id === "./captureDeletion") return { CaptureDeletionGuard };
       return require(id);
     },
@@ -155,6 +156,19 @@ test("actual UI cancels without mutation", () => {
   (h.confirmation(h.render())!.props.onCancel as () => void)();
   assert.equal(h.confirmation(h.render()), undefined);
   assert.deepEqual(h.writes, []);
+});
+
+test("Personal capture confirmation describes local storage and refuses retired workspace authority", async () => {
+  let active = true;
+  const h = ui({ identity: { kind: "local" }, key: "local:synthetic", isCurrent: () => active });
+  h.select(h.render(), a.id);
+  const dialog = h.confirmation(h.render())!;
+  active = false;
+  assert.equal(h.confirmation(h.render()), undefined);
+  (dialog.props.onConfirm as () => void)();
+  await Promise.resolve();
+  assert.deepEqual(h.writes, []);
+  assert.match(renderToStaticMarkup(createElement(dialog.type, dialog.props)), /removed from this workspace/);
 });
 
 for (const reason of ["text", "missing", "account", "scope"] as const) {

@@ -10,11 +10,12 @@ import type { AtlasAIOrchestrator } from "../atlas/orchestration/AtlasAIOrchestr
 interface Props {
   focus: LocalFocusSession;
   orchestrator: Pick<AtlasAIOrchestrator, "buildDeterministicPackage">;
+  initialTaskId?: number;
   onContinue(): void;
   onExit(): void;
 }
 
-function LocalFocusScreen({ focus, orchestrator, onContinue, onExit }: Props) {
+function LocalFocusScreen({ focus, orchestrator, initialTaskId, onContinue, onExit }: Props) {
   const workspace = useWorkspace();
   const { tasks } = useTasks();
   const [snapshot, setSnapshot] = useState<LocalFocusSnapshot | null>(null);
@@ -144,7 +145,7 @@ function LocalFocusScreen({ focus, orchestrator, onContinue, onExit }: Props) {
     });
   }
 
-  return <FocusMode orchestrator={orchestrator} onContinue={onContinue} onExit={onExit} historyView={FocusHistoryView}
+  return <FocusMode orchestrator={orchestrator} initialTaskId={initialTaskId} onContinue={onContinue} onExit={onExit} historyView={FocusHistoryView}
     controller={{
       phase, session: snapshot?.session ?? null, task: tasks.find(task => task.id === snapshot?.session.taskId) ?? null,
       elapsedMs, error, outcome, start, pause: () => void change("pause"), resume: () => void change("resume"),

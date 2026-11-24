@@ -56,9 +56,9 @@ import type {
 } from "./types";
 
 export class AtlasAIOrchestrator {
-  private readonly provider: AtlasAIProvider;
+  private readonly provider: AtlasAIProvider | null;
 
-  constructor(provider: AtlasAIProvider) {
+  constructor(provider: AtlasAIProvider | null) {
     this.provider = provider;
   }
 
@@ -110,6 +110,7 @@ export class AtlasAIOrchestrator {
   async reason(
     input: AtlasAIOrchestrationInput
   ): Promise<AtlasAIOrchestrationResult> {
+    if (!this.provider) throw new Error("Model chat is unavailable in deterministic ATLAS mode.");
     const deterministic =
       this.buildDeterministicPackage(
         input.state

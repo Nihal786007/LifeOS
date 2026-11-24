@@ -15,3 +15,16 @@ the ticket at creation. Startup can verify and finish that exact reservation
 after interruption. An incompatible or missing selected database fails closed.
 Unregistered candidate databases are never discovered or adopted automatically.
 Closing connections changes no records and deletes no databases.
+
+Personal Mode renders the shared application shell, Dashboard, Planning,
+Tasks, Habits, Analytics, Reviews, Capture and Focus components with the eight
+canonical local ports. Profile name and occupation save to the canonical
+profile. Theme is a device preference. Reviews use the existing read-only
+summary without authenticated Reality Mirror settings. Calendar, Decisions,
+account operations, sync, and model chat are unavailable here.
+
+The Personal build resolves authenticated-only hooks to disconnected bindings
+and refuses cloud SDKs, authentication and hosted provider modules in the
+bundle. The legacy implicit database factory throws in this composition. The
+authenticated entrypoint keeps its normal environment and readiness gate.
+The Personal dashboard uses the deterministic ATLAS package with no provider.

@@ -3,12 +3,13 @@ import type { KeyboardEvent } from "react";
 import { FaBolt, FaCopy, FaTrash } from "react-icons/fa";
 import { useApp } from "../../context/AppContext";
 import { useAuth } from "../../auth/AuthContext";
+import { useOptionalWorkspace } from "../../workspace/workspaceContext";
 import { useAccountData } from "../../data/account/AccountDataContext";
 import { CaptureDeletionGuard } from "./captureDeletion";
 import type { CaptureDeletionTarget } from "./captureDeletion";
 
-function DeleteCaptureConfirmation({ target, onCancel, onConfirm }: {
-  target: CaptureDeletionTarget; onCancel(): void; onConfirm(): void;
+function DeleteCaptureConfirmation({ target, onCancel, onConfirm, local }: {
+  target: CaptureDeletionTarget; onCancel(): void; onConfirm(): void; local?: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
@@ -41,7 +42,9 @@ function DeleteCaptureConfirmation({ target, onCancel, onConfirm }: {
   return <dialog ref={dialog} aria-labelledby="delete-capture-title" aria-describedby="delete-capture-description" onKeyDown={wrapFocus} onCancel={event => { event.preventDefault(); onCancel(); }}
     className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg overflow-y-auto rounded-2xl border border-lifeos-border bg-lifeos-surface p-5 text-lifeos-text shadow-xl backdrop:bg-lifeos-overlay sm:p-6">
     <h2 id="delete-capture-title" className="text-lg font-bold">Permanently delete this thought?</h2>
-    <p id="delete-capture-description" className="mt-2 text-sm text-lifeos-text-secondary">Only the thought shown below will be deleted from this account, including its synced copy. This cannot be undone.</p>
+    <p id="delete-capture-description" className="mt-2 text-sm text-lifeos-text-secondary">{local
+      ? "Only the thought shown below will be removed from this workspace. This cannot be undone."
+      : "Only the thought shown below will be deleted from this account, including its synced copy. This cannot be undone."}</p>
     <p className="mt-4 break-all text-xs text-lifeos-muted">Capture ID: {target.id}</p>
     <blockquote className="mt-3 max-h-48 overflow-y-auto whitespace-pre-wrap rounded-xl border border-lifeos-border bg-lifeos-surface-secondary p-4 text-sm [overflow-wrap:anywhere]">{target.text}</blockquote>
     <div className="mt-5 flex flex-wrap justify-end gap-3">
@@ -55,6 +58,7 @@ export default function RecentCaptures() {
   const { captures, capturePersistence, deleteCapture } = useApp();
   const auth = useAuth();
   const account = useAccountData();
+  const workspace = useOptionalWorkspace();
   const [guard] = useState(() => new CaptureDeletionGuard());
   const [selection, setSelection] = useState<CaptureDeletionTarget | null>(null);
   const [status, setStatus] = useState("");
@@ -62,7 +66,11 @@ export default function RecentCaptures() {
   const [deleting, setDeleting] = useState<number | null>(null);
   const recent = [...captures].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const loading = ["uninitialized", "opening", "migration"].includes(capturePersistence.phase);
-  const current = {
+  const local = workspace?.identity.kind === "local" ? workspace : null;
+  const current = local ? {
+    ownerId: local.key, scope: local, ready: local.isCurrent() && capturePersistence.phase === "hydrated",
+    captures, deleteCapture,
+  } : {
     ownerId: auth.identity?.userId ?? null, scope: account.services,
     ready: auth.phase === "signed-in" && account.phase === "ready" &&
       account.ownerUserId === auth.identity?.userId && capturePersistence.phase === "hydrated",
@@ -134,7 +142,7 @@ export default function RecentCaptures() {
       <p role="status" className="mt-3 text-xs text-lifeos-muted">{status}</p>
       {error && <p role="alert" className="mt-3 text-sm text-lifeos-danger">{error}</p>}
       {selection && !validSelection && deleting === null && <p role="alert" className="mt-3 text-sm text-lifeos-danger">This thought or account changed. Review the current thought again before deleting.</p>}
-      {selection && validSelection && <DeleteCaptureConfirmation key={selection.id} target={selection} onCancel={cancel} onConfirm={() => void remove(selection)} />}
+      {selection && validSelection && <DeleteCaptureConfirmation key={selection.id} target={selection} local={!!local} onCancel={cancel} onConfirm={() => void remove(selection)} />}
     </section>
   );
 }

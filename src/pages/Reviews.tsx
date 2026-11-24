@@ -212,7 +212,7 @@ function isSameReviewPeriod(
   );
 }
 
-export default function Reviews({onCreateLifeGoal}: {onCreateLifeGoal?: () => void}) {
+export default function Reviews({onCreateLifeGoal, local}: {onCreateLifeGoal?: () => void; local?: boolean}) {
   const {
     tasks,
   } = useTasks();
@@ -394,7 +394,7 @@ export default function Reviews({onCreateLifeGoal}: {onCreateLifeGoal?: () => vo
         </div>
       </header>
 
-      {period !== "weekly" && <RealityMirror state={{ tasks, lifeGoals, monthlyTargets: monthlyPlans, weeklyTargets, executionRecords }} onCreateLifeGoal={onCreateLifeGoal} />}
+      {!local && period !== "weekly" && <RealityMirror state={{ tasks, lifeGoals, monthlyTargets: monthlyPlans, weeklyTargets, executionRecords }} onCreateLifeGoal={onCreateLifeGoal} />}
 
       <section className="lifeos-surface-panel flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
         <div>
@@ -469,7 +469,7 @@ export default function Reviews({onCreateLifeGoal}: {onCreateLifeGoal?: () => vo
         </div>
       </section>
 
-      {period === "weekly" ? <WeeklyReviewPanel state={sourceState} referenceDate={referenceDate} now={today} onCreateLifeGoal={onCreateLifeGoal} /> : <>
+      {period === "weekly" && !local ? <WeeklyReviewPanel state={sourceState} referenceDate={referenceDate} now={today} onCreateLifeGoal={onCreateLifeGoal} /> : <>
       {!hasActivity && (
         <div className="rounded-2xl border border-dashed border-lifeos-border bg-lifeos-surface/30 px-6 py-5 text-sm leading-6 text-lifeos-text-secondary">
           Nothing has been recorded for this period yet. Your review will fill in as you execute.

@@ -10,6 +10,7 @@ interface AppShellProps {
  mainContentRef: RefObject<HTMLElement | null>;
  notificationCenter?: ReactNode;
  floatingControls?: ReactNode;
+ personalNavigation?: boolean;
  children: ReactNode;
 }
 
@@ -28,11 +29,12 @@ const PAGE_TITLES: Record<string, string> = {
 
 
 // Production shell extracted with its original markup and responsive classes.
-export default function AppShell({ currentPage, setCurrentPage, navigationOpen, setNavigationOpen, mainContentRef, notificationCenter, floatingControls, children }: AppShellProps) {
+export default function AppShell({ currentPage, setCurrentPage, navigationOpen, setNavigationOpen, mainContentRef, notificationCenter, floatingControls, children, personalNavigation }: AppShellProps) {
  return (
       <div className="flex h-dvh min-h-0 overflow-hidden bg-lifeos-app text-lifeos-text">
 
       <Sidebar
+        personalNavigation={personalNavigation}
         currentPage={
           currentPage
         }
@@ -86,7 +88,7 @@ export default function AppShell({ currentPage, setCurrentPage, navigationOpen, 
 
         <button
           type="button"
-          aria-label="Open Ask ATLAS"
+          aria-label={personalNavigation ? "Open ATLAS morning brief" : "Open Ask ATLAS"}
           onClick={() => {
             setCurrentPage(
               "atlas"
