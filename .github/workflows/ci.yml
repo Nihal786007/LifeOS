@@ -58,15 +58,15 @@ jobs:
       - name: Typecheck isolated real-application demo
         run: npx --no-install tsc --noEmit -p real-app-demo/tsconfig.json
 
-      - name: Run all deterministic tests (1162, including local parent execution and Focus UI)
+      - name: Run all deterministic tests (1168, including workspace export)
         run: |
           mapfile -d '' test_files < <(git ls-files -z 'tests/**/*.test.ts')
           test "${#test_files[@]}" -gt 0
           node --experimental-strip-types --experimental-specifier-resolution=node \
             --test --test-reporter=tap "${test_files[@]}" | tee "$RUNNER_TEMP/lifeos-tests.tap"
           # Review/update this baseline deliberately when adding or removing tests.
-          grep -qx '# tests 1162' "$RUNNER_TEMP/lifeos-tests.tap"
-          grep -qx '# pass 1162' "$RUNNER_TEMP/lifeos-tests.tap"
+          grep -qx '# tests 1168' "$RUNNER_TEMP/lifeos-tests.tap"
+          grep -qx '# pass 1168' "$RUNNER_TEMP/lifeos-tests.tap"
           grep -qx '# skipped 0' "$RUNNER_TEMP/lifeos-tests.tap"
 
       - name: Run real-application demo integration tests (27, zero skipped)
