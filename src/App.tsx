@@ -24,6 +24,7 @@ import Atlas from "./pages/Atlas";
 import Reviews from "./pages/Reviews";
 import Decisions from "./pages/Decisions";
 import FocusMode from "./focus/FocusMode";
+import FocusHistory from "./focus/FocusHistory";
 import { useFocusSession } from "./focus/useFocusSession";
 
 import {
@@ -86,6 +87,7 @@ function AppContent() {
   if (currentPage === "focus" || focusController.session || focusController.outcome) {
     return (
       <FocusMode
+        historyView={FocusHistory}
         orchestrator={atlasOrchestrator}
         controller={focusController}
         initialTaskId={focusRequestedTaskId}

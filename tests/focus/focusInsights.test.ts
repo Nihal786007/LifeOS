@@ -49,5 +49,15 @@ test("previous-period observations require recorded sessions in both periods",()
 test("account A evidence is never retained by a subsequent account B evaluation",()=>{const a=report();const b=report([]);assert.equal(a.sessionsCompleted,1);assert.equal(b.sessionsCompleted,0);assert.equal(b.totalMs,0);});
 test("evaluation preserves canonical state and has zero XP side effects",()=>{const s=source();s.executionRecords=[record()];const before=structuredClone(s);const result=buildFocusInsights(s,"week",now,"UTC");assert.deepEqual(result,buildFocusInsights(s,"week",now,"UTC"));assert.deepEqual(s,before);assert.equal(s.executionRecords.reduce((sum,e)=>sum+e.xpAwarded,0),0);});
 test("duration presentation preserves short sessions instead of displaying zero minutes",()=>{assert.equal(formatFocusDuration(500),"Less than 1s");assert.equal(formatFocusDuration(12000),"12s");assert.equal(formatFocusDuration(90000),"1m 30s");assert.equal(formatFocusDuration(4800000),"1h 20m");});
-test("read-only UI uses account key accessible controls and semantic chart tokens",()=>{const ui=readFileSync(new URL("../../src/focus/FocusHistory.tsx",import.meta.url),"utf8");assert.ok(ui.includes("key={identity.userId}"));assert.ok(ui.includes('aria-pressed'));assert.ok(ui.includes("sr-only"));assert.ok(ui.includes('var(--lifeos-accent)'));for(const forbidden of ["appendConfirmed","completeTask","updateProfile","saveAttentionPreferences","localStorage","HostedAtlasProvider"])assert.ok(!ui.includes(forbidden));});
+test("read-only UI uses account key accessible controls and semantic chart tokens",()=>{
+  const wrapper=readFileSync(new URL("../../src/focus/FocusHistory.tsx",import.meta.url),"utf8");
+  const view=readFileSync(new URL("../../src/focus/FocusHistoryView.tsx",import.meta.url),"utf8");
+  assert.ok(wrapper.includes("key={identity.userId}"));
+  assert.ok(view.includes('aria-pressed'));
+  assert.ok(view.includes("sr-only"));
+  assert.ok(view.includes('var(--lifeos-accent)'));
+  for(const forbidden of ["appendConfirmed","completeTask","updateProfile","saveAttentionPreferences","localStorage","HostedAtlasProvider"]) {
+    assert.ok(!wrapper.includes(forbidden) && !view.includes(forbidden));
+  }
+});
 test("sync snapshot hides previous account state and disposes status listener",()=>{const context=readFileSync(new URL("../../src/data/account/AccountDataContext.tsx",import.meta.url),"utf8");assert.ok(context.includes("syncSnapshot?.services===state.services"));assert.ok(context.includes("session.userId!==userId"));assert.ok(context.includes("session.registerCleanup(dispose)"));assert.ok(context.includes("dispose();unregister()"));});

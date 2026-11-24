@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ComponentType } from "react";
 import {
   FaArrowLeft,
   FaBolt,
@@ -17,16 +17,26 @@ import { useApp } from "../context/AppContext";
 import { usePlanningExecution } from "../context/PlanningExecutionContext";
 import { TaskRelationshipEngine } from "../engines/TaskRelationshipEngine";
 import { captureFocusThought, completeFocusedTask } from "./focusAudit";
-import FocusHistory from "./FocusHistory";
+import type { FocusEvidenceSource } from "./focusEvidence";
 import { buildFocusInsights } from "./focusInsights";
 import type { FocusSessionController } from "./useFocusSession";
 
 interface FocusModeProps {
-  orchestrator: AtlasAIOrchestrator;
+  orchestrator: Pick<AtlasAIOrchestrator, "buildDeterministicPackage">;
   controller: FocusSessionController;
   initialTaskId?: number;
   onContinue(): void;
   onExit(): void;
+  historyView?: ComponentType<{ state: FocusEvidenceSource }>;
+  localReview?: {
+    saving: boolean;
+    message: string | null;
+    uncertain: boolean;
+    canRecover: boolean;
+    recover(): void;
+    cancel(): void;
+    save(durationMs: number): Promise<void>;
+  };
 }
 
 function formatDuration(value: number): string {
@@ -37,7 +47,7 @@ function formatDuration(value: number): string {
   return [hours, minutes, seconds].map((part) => String(part).padStart(2, "0")).join(":");
 }
 
-export default function FocusMode({ orchestrator, controller, initialTaskId, onContinue, onExit }: FocusModeProps) {
+export default function FocusMode({ orchestrator, controller, initialTaskId, onContinue, onExit, localReview, historyView: HistoryView }: FocusModeProps) {
   const state = useAtlasCanonicalState();
   const planning = usePlanningExecution();
   const { addCapture } = useApp();
@@ -45,6 +55,10 @@ export default function FocusMode({ orchestrator, controller, initialTaskId, onC
   const [captureText, setCaptureText] = useState("");
   const [captureStatus, setCaptureStatus] = useState<string | null>(null);
   const [confirmEnd, setConfirmEnd] = useState(false);
+  const [reviewSeconds, setReviewSeconds] = useState("");
+  const validReview = /^\d+$/.test(reviewSeconds) && Number(reviewSeconds) > 0 &&
+    Number.isSafeInteger(Number(reviewSeconds) * 1_000);
+  const localDisabled = !!localReview && (localReview.saving || controller.phase !== "ready");
 
   const availableTasks = useMemo(() => state.tasks.filter((task) => !task.completed), [state.tasks]);
   const activeSelection = availableTasks.some((task) => task.id === selectedTaskId) ? selectedTaskId : "";
@@ -101,6 +115,11 @@ export default function FocusMode({ orchestrator, controller, initialTaskId, onC
         </header>
 
         {controller.error && <p role="alert" className="mt-5 rounded-xl border border-lifeos-danger/40 bg-lifeos-danger/10 p-3 text-sm text-lifeos-danger">{controller.error}</p>}
+        {localReview?.saving && <p role="status">Saving Focus…</p>}
+        {localReview?.message && <p role="status">{localReview.message}</p>}
+        {localReview?.canRecover && <Button variant="secondary" onClick={localReview.recover}>View last saved session</Button>}
+        {localReview && controller.session && (!controller.task || controller.task.completed) &&
+          <p>The original task is unavailable. <Button disabled={localDisabled} onClick={localReview.cancel}>Cancel session</Button></p>}
 
         {!controller.session && !controller.outcome && (
           <section className="mx-auto mt-12 max-w-2xl lifeos-surface-panel p-6 sm:p-8">
@@ -115,7 +134,7 @@ export default function FocusMode({ orchestrator, controller, initialTaskId, onC
                   <option value="">Select an active task</option>
                   {availableTasks.map((task) => <option key={task.id} value={task.id}>{task.title}</option>)}
                 </select>
-                <Button className="mt-5 w-full" disabled={activeSelection === ""} onClick={() => activeSelection !== "" && controller.start(activeSelection)}><FaCirclePlay /> Start Focus</Button>
+                <Button className="mt-5 w-full" disabled={activeSelection === "" || localDisabled} onClick={() => activeSelection !== "" && controller.start(activeSelection)}><FaCirclePlay /> Start Focus</Button>
               </>
             )}
           </section>
@@ -133,9 +152,13 @@ export default function FocusMode({ orchestrator, controller, initialTaskId, onC
             <p className="mt-10 font-mono text-6xl font-bold tabular-nums text-lifeos-accent sm:text-8xl" aria-label={`Elapsed focus time ${formatDuration(controller.elapsedMs)}`}>{formatDuration(controller.elapsedMs)}</p>
             <div className="mt-8 flex flex-wrap justify-center gap-3">
               {controller.session.status === "running"
-                ? <Button variant="secondary" onClick={controller.pause}><FaCirclePause /> Pause</Button>
-                : <Button onClick={controller.resume}><FaCirclePlay /> Resume</Button>}
-              <Button variant="danger" onClick={() => setConfirmEnd(true)}><FaStop /> End Session</Button>
+                ? <Button variant="secondary" disabled={localDisabled} onClick={controller.pause}><FaCirclePause /> Pause</Button>
+                : <Button disabled={localDisabled} onClick={controller.resume}><FaCirclePlay /> Resume</Button>}
+              <Button variant="danger" disabled={localDisabled || (!!localReview && controller.task.completed)} onClick={() => {
+                if (localReview) setReviewSeconds(String(Math.floor(controller.elapsedMs / 1_000)));
+                setConfirmEnd(true);
+              }}><FaStop /> End Session</Button>
+              {localReview && !controller.task.completed && <Button variant="secondary" disabled={localDisabled} onClick={localReview.cancel}>Cancel session</Button>}
             </div>
 
             <div className="mx-auto mt-12 max-w-xl rounded-2xl border border-lifeos-border bg-lifeos-surface p-5 text-left">
@@ -160,11 +183,26 @@ export default function FocusMode({ orchestrator, controller, initialTaskId, onC
             {nextTask && <button type="button" onClick={() => { onContinue(); setSelectedTaskId(nextTask.id); controller.clearOutcome(); }} className="mt-6 text-sm font-semibold text-lifeos-accent hover:underline">Next suggested task: {nextTask.title}</button>}
           </section>
         )}
-        {!controller.session&&<FocusHistory state={{tasks:[...state.tasks],lifeGoals:[...state.lifeGoals],monthlyTargets:[...state.monthlyTargets],weeklyTargets:[...state.weeklyTargets],executionRecords:state.executionHistory}}/>}
+        {!controller.session && HistoryView && <HistoryView state={{tasks:[...state.tasks],lifeGoals:[...state.lifeGoals],monthlyTargets:[...state.monthlyTargets],weeklyTargets:[...state.weeklyTargets],executionRecords:state.executionHistory}}/>}
       </div>
 
-      <Modal dismissOnBackdrop open={confirmEnd} title="End this focus session?" description="The elapsed time will be recorded with 0 XP. Your task will stay open unless you explicitly complete it afterward." onClose={() => setConfirmEnd(false)}>
-        <div className="flex justify-end gap-3"><Button variant="ghost" onClick={() => setConfirmEnd(false)}>Continue focusing</Button><Button variant="danger" onClick={() => { setConfirmEnd(false); void controller.end(); }}>End Session</Button></div>
+      <Modal dismissOnBackdrop open={confirmEnd} title={localReview ? "Review focus duration" : "End this focus session?"}
+        description={localReview ? "Only the duration you confirm will be recorded. Your task stays open and the session awards 0 XP."
+          : "The elapsed time will be recorded with 0 XP. Your task will stay open unless you explicitly complete it afterward."} onClose={() => setConfirmEnd(false)}>
+        {localReview && <>
+          <label htmlFor="local-focus-duration">Focused time in seconds</label>
+          <input id="local-focus-duration" inputMode="numeric" className="lifeos-input mb-3 block w-full"
+            value={reviewSeconds} onChange={event => setReviewSeconds(event.target.value)} />
+          <p className="mb-3 text-sm text-lifeos-muted">{localReview.uncertain
+            ? "Some elapsed time could not be measured. Enter only the time you know you spent focusing."
+            : "The starting estimate uses observed time in this open tab. Adjust it as needed."}</p>
+        </>}
+        <div className="flex justify-end gap-3"><Button variant="ghost" onClick={() => setConfirmEnd(false)}>Continue focusing</Button><Button variant="danger"
+          disabled={!!localReview && (!validReview || localDisabled)} onClick={() => {
+            setConfirmEnd(false);
+            if (localReview) void localReview.save(Number(reviewSeconds) * 1_000);
+            else void controller.end();
+          }}>{localReview ? "Save confirmed duration" : "End Session"}</Button></div>
       </Modal>
     </main>
   );

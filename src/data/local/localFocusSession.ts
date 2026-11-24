@@ -186,7 +186,8 @@ export class LocalFocusSession {
                   check(!records.some(row => isFocusCompletionRecord(row) && row.metadata?.focusSessionId === sessionId));
                   const id = records.reduce((next, row) => Math.max(next, row.id + 1), Math.max(0, Date.parse(at)));
                   check(validId(id));
-                  check(validId(decision.confirmedMs) && decision.confirmedMs > 0 && Date.parse(at) >= Date.parse(session.startedAt));
+                  check(validId(decision.confirmedMs) && decision.confirmedMs > 0 &&
+                    decision.confirmedMs <= Date.parse(at) - Date.parse(session.startedAt));
                   const event = buildConfirmedFocusCompletionRecord(session, at, id, decision.confirmedMs);
                   this.revisions.writeIn(tx, undefined, () => {
                     finish(decision, event);

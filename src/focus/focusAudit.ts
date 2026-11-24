@@ -44,7 +44,7 @@ export function buildConfirmedFocusCompletionRecord(
   session: FocusActiveSession, endedAt: string, executionId: number, confirmedMs: number
 ): ExecutionRecord {
   if (!Number.isSafeInteger(confirmedMs) || confirmedMs <= 0 ||
-      !(Date.parse(endedAt) >= Date.parse(session.startedAt))) {
+      !(confirmedMs <= Date.parse(endedAt) - Date.parse(session.startedAt))) {
     throw new Error("Review the session time before recording completion");
   }
   const event = focusCompletionEvent(session, endedAt, executionId, confirmedMs);
