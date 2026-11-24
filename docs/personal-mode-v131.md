@@ -65,3 +65,13 @@ checks to reload the committed selector and retire their old providers. An old
 tab can finish a write in its old database. It cannot gain authority in the new
 one. This is not a cross-database transaction. Restored running/paused Focus
 sessions review uncertain time, and archived receipts do not replay.
+
+## ATLAS morning brief
+
+The Personal brief reuses the read-only Daily Planning composer and the
+existing priority, risk, habit and relationship engines. It ranks active
+tasks and explains planning links, overdue work and habit signals using the
+committed local records. Refresh recomputes that evidence without a model,
+external network access or changes to Tasks, History or XP. The brief does
+not estimate free time, schedule actions or create approval proposals. The
+authenticated ATLAS action and approval paths remain separate.

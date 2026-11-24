@@ -18,6 +18,7 @@ import { useDataServices } from "../data/DataServicesContext";
 import { useTheme } from "../theme/themeContext";
 import { useWorkspace } from "../workspace/workspaceContext";
 import type { PersonalWorkspace } from "./personalRegistry";
+import { PersonalMorningBrief } from "./PersonalMorningBrief";
 
 const deterministicAtlas = new AtlasAIOrchestrator(null);
 const pages = new Set(["dashboard", "planning", "tasks", "habits", "statistics", "reviews", "settings", "atlas", "focus"]);
@@ -70,8 +71,8 @@ function LocalPreferences({ recovery }: { recovery?: ReactNode }) {
   </div>;
 }
 
-export function PersonalApplication({ workspace, recovery, morning }: {
-  workspace: PersonalWorkspace; recovery?: ReactNode; morning?: ReactNode;
+export function PersonalApplication({ workspace, recovery }: {
+  workspace: PersonalWorkspace; recovery?: ReactNode;
 }) {
   const [page, setPage] = useState("dashboard");
   const [open, setOpen] = useState(false);
@@ -103,8 +104,6 @@ export function PersonalApplication({ workspace, recovery, morning }: {
     {page === "statistics" && <Statistics />}
     {page === "reviews" && <Reviews local onCreateLifeGoal={() => navigate("planning")} />}
     {page === "settings" && <LocalPreferences recovery={recovery} />}
-    {page === "atlas" && (morning ?? <DailyCommandCenter orchestrator={deterministicAtlas}
-      onNavigate={navigate} onOpenCapture={() => setCapture(true)}
-      onStartFocus={id => { setFocusTask(id); navigate("focus"); }} />)}
+    {page === "atlas" && <PersonalMorningBrief orchestrator={deterministicAtlas} navigate={navigate} />}
   </AppShell>;
 }
