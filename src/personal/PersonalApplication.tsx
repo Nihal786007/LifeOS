@@ -12,7 +12,7 @@ import Habits from "../pages/Habits";
 import { AtlasAIOrchestrator } from "../atlas/orchestration/AtlasAIOrchestrator";
 import { useApp } from "../context/AppContext";
 import { useDataServices } from "../data/DataServicesContext";
-import { useTheme } from "../theme/themeContext";
+import { AppearanceStudio } from "./appearance/AppearanceStudio";
 import { useWorkspace } from "../workspace/workspaceContext";
 import type { PersonalWorkspace } from "./personalRegistry";
 import { PersonalMorningBrief } from "./PersonalMorningBrief";
@@ -27,7 +27,6 @@ const loadingPage = <p role="status" className="p-4 text-lifeos-text-secondary">
 
 function LocalPreferences({ recovery }: { recovery?: ReactNode }) {
   const { profile } = useApp();
-  const { preference, setPreference } = useTheme();
   const { profileRepository } = useDataServices();
   const scope = useWorkspace();
   const [name, setName] = useState(profile.name);
@@ -62,13 +61,7 @@ function LocalPreferences({ recovery }: { recovery?: ReactNode }) {
       </form>
       {status && <p role={failure ? "alert" : "status"} className="mt-3">{status}</p>}
     </Card>
-    <Card>
-      <h2 className="text-xl font-bold">Appearance</h2>
-      <div className="mt-3 flex flex-wrap gap-2">
-        {(["light", "dark", "system"] as const).map(theme => <Button key={theme} variant="secondary"
-          aria-pressed={theme === preference} onClick={() => setPreference(theme)} className="capitalize">{theme}</Button>)}
-      </div>
-    </Card>
+    <AppearanceStudio />
     {recovery}
   </div>;
 }
@@ -89,11 +82,11 @@ export function PersonalApplication({ workspace, recovery }: {
     mainContentRef.current?.scrollTo({ top: 0 });
   }
   if (page === "focus") {
-    return <Suspense fallback={loadingPage}>
+    return <div className="aurora-focus"><Suspense fallback={loadingPage}>
       <LocalFocusApplication focus={workspace.focus} orchestrator={deterministicAtlas}
         initialTaskId={focusTask} onContinue={() => navigate("focus")}
         onExit={() => { setFocusTask(undefined); navigate("dashboard"); }} />
-    </Suspense>;
+    </Suspense></div>;
   }
   return <AppShell personalNavigation currentPage={page} setCurrentPage={navigate}
     navigationOpen={open} setNavigationOpen={setOpen} mainContentRef={mainContentRef}

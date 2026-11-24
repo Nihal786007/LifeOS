@@ -108,7 +108,7 @@ export function PersonalStartup({ registry, workspaceView: WorkspaceView }: Prop
     <div inert={switchingUi}><WorkspaceView registry={registry} workspace={view.result.workspace} selected={view.result} controls={controls} /></div>
   </>;
 
-  return <main className="bg-lifeos-app min-h-dvh px-4 py-12 text-lifeos-text">
+  return <main data-personal-startup="" className="bg-lifeos-app min-h-dvh px-4 py-12 text-lifeos-text">
     <section className="lifeos-surface-panel mx-auto max-w-xl space-y-5 p-6 sm:p-8">
       <h1 className="text-3xl font-bold">Welcome to LifeOS</h1>
       {view.phase === "loading" && <p role="status">Opening your local workspace…</p>}

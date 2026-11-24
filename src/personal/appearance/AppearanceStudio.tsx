@@ -1,0 +1,151 @@
+import { useEffect, useRef, useState } from "react";
+import Button from "../../components/ui/Button";
+import Card from "../../components/ui/Card";
+import { useTheme } from "../../theme/themeContext";
+import { usePersonalAppearance } from "./appearanceContext";
+import { accentColors, accents, background, defaultAppearance, defaultBackdrop, photoFormats, scenes, type Backdrop, type Palette, type Scene } from "./appearancePreferences";
+import { optimizeWallpaper } from "./wallpaperImage";
+
+const labels: Record<Scene, string> = {
+  default: "Default", aurora: "Blue hour", dusk: "Dusk", paper: "Paper", solid: "Solid color", gradient: "Gradient", photo: "My image",
+};
+const controls = [
+  ["x", "Horizontal position", 0, 100], ["y", "Vertical position", 0, 100], ["scale", "Wallpaper zoom", 100, 175],
+  ["dim", "Dim wallpaper", 0, 100],
+  ["blur", "Blur", 0, 12], ["brightness", "Brightness", 65, 115],
+] as const;
+
+export function AppearanceStudio() {
+  const theme = useTheme();
+  const appearance = usePersonalAppearance();
+  const [tone, setTone] = useState<Palette>();
+  const [importing, setImporting] = useState(false);
+  const [imageMessage, setImageMessage] = useState("");
+  const queued = useRef(false);
+  const generation = useRef(0);
+  useEffect(() => () => { generation.current++; }, []);
+  if (!appearance) return null;
+  const { draft, setDraft, locked, busy } = appearance;
+  const palette = tone ?? theme.resolvedTheme;
+  const scene = draft[palette];
+  const change = (values: Partial<Backdrop>) => setDraft({ ...draft, [palette]: { ...scene, ...values } });
+  async function upload(file: File | undefined) {
+    if (!file || queued.current) return;
+    queued.current = true;
+    const request = ++generation.current;
+    setImporting(true); setImageMessage("");
+    try {
+      const photo = await optimizeWallpaper(file);
+      if (request === generation.current) change({ scene: "photo", photo });
+    }
+    catch { if (request === generation.current) setImageMessage("Image unavailable. Choose a JPEG, PNG or WebP under 12 MB and 24 megapixels."); }
+    finally { if (request === generation.current) { queued.current = false; setImporting(false); } }
+  }
+  function downloadPhoto() {
+    if (!scene.photo) return;
+    const url = URL.createObjectURL(scene.photo);
+    const link = document.createElement("a");
+    link.href = url; link.download = `LifeOS-${palette}-wallpaper.${scene.photo.type.split("/")[1]}`;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 5_000);
+  }
+  return <Card className="aurora-studio scroll-mt-4" >
+    <section id="personal-appearance" tabIndex={-1} aria-labelledby="appearance-heading">
+      <h2 id="appearance-heading" className="text-xl font-bold">Appearance Studio</h2>
+      <p className="mt-1 text-sm text-lifeos-text-secondary">Make this workspace feel like yours.</p>
+      <div className="mt-4 flex flex-wrap gap-2" aria-label="App theme">
+        {(["light", "dark", "system"] as const).map(value => <Button key={value} variant="secondary"
+          aria-pressed={theme.preference === value} onClick={() => theme.setPreference(value)} className="capitalize">{value}</Button>)}
+      </div>
+      <fieldset disabled={locked || busy || importing} className="mt-5 space-y-4">
+        <legend className="mb-2 text-sm font-semibold">Wallpaper</legend>
+        <label className="block text-sm">Customize for
+          <select className="lifeos-field mt-1 block max-w-full" value={palette} onChange={event => setTone(event.target.value === "dark" ? "dark" : "light")}>
+            <option value="light">Light theme</option><option value="dark">Dark theme</option>
+          </select>
+        </label>
+        {palette !== theme.resolvedTheme && <p className="text-sm text-lifeos-muted">Switch to {palette} above to see this wallpaper in the workspace.</p>}
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {scenes.map(value => <Button key={value} variant="secondary" className="min-w-0 !px-2"
+            disabled={value === "photo" && !scene.photo} aria-pressed={scene.scene === value}
+            onClick={() => change({ scene: value })}>
+            <span aria-hidden="true" className="size-4 shrink-0 rounded-md border border-lifeos-border"
+              style={{ background: background({ ...scene, scene: value }, palette) }} />{labels[value]}</Button>)}
+        </div>
+        <label className="block text-sm">
+          Upload wallpaper
+          <input className="mt-1 block w-full rounded-lg border border-lifeos-border bg-lifeos-input p-2 text-sm" type="file" accept={photoFormats}
+            onChange={event => { const file = event.target.files?.[0]; event.target.value = ""; void upload(file); }} />
+        </label>
+        {(scene.photo || scene.scene !== "default") && <div className="flex flex-wrap gap-2">
+          {scene.photo && <Button variant="secondary" onClick={downloadPhoto}>Download wallpaper</Button>}
+          {scene.photo && <Button variant="ghost" onClick={() => change({
+            scene: scene.scene === "photo" ? "default" : scene.scene, photo: undefined,
+          })}>Remove wallpaper</Button>}
+          <Button variant="ghost" onClick={() => change(defaultBackdrop(palette))}>Reset wallpaper</Button>
+        </div>}
+        {(scene.scene === "solid" || scene.scene === "gradient") && <div className="flex flex-wrap gap-4 text-sm">
+          <label>Color <input type="color" value={scene.color} onChange={event => change({ color: event.target.value })} /></label>
+          {scene.scene === "gradient" && <label>Second color <input type="color" value={scene.secondColor}
+            onChange={event => change({ secondColor: event.target.value })} /></label>}
+        </div>}
+        <fieldset className="min-w-0">
+          <legend className="mb-2 text-sm font-semibold">Accent</legend>
+          <div className="flex flex-wrap gap-2">
+            {accents.map(color => <Button key={color} variant="secondary" className="capitalize" aria-pressed={draft.accent === color}
+              onClick={() => setDraft({ ...draft, accent: color })}>
+              <span className="size-3 rounded-full border border-lifeos-border" aria-hidden="true" style={{ background: accentColors[theme.resolvedTheme][color] }} />{color}
+            </Button>)}
+          </div>
+        </fieldset>
+        <details className="rounded-xl border border-lifeos-border bg-lifeos-elevated/50 p-4">
+          <summary className="font-semibold">Fine-tune appearance</summary>
+          <div className="mt-3 grid gap-4 sm:grid-cols-2">
+            {scene.scene === "photo" && <label className="text-sm">Image fit
+              <select className="lifeos-field mt-1 block w-full" value={scene.fit} onChange={event => change({ fit: event.target.value === "contain" ? "contain" : "cover" })}>
+                <option value="cover">Cover</option><option value="contain">Contain</option>
+              </select></label>}
+            {controls.filter(([key]) => key === "dim" || scene.scene === "photo").map(([key, label, min, max]) =>
+              <label key={key} className="text-sm">{label} <span className="text-lifeos-muted">{scene[key]}{key === "scale" ? "%" : ""}</span>
+                <input className="block w-full accent-lifeos-accent" type="range" aria-label={label} min={min} max={max} value={scene[key]}
+                  onChange={event => change({ [key]: event.target.valueAsNumber })} />
+              </label>)}
+            <label className="text-sm">Density
+              <select className="lifeos-field mt-1 block w-full" value={draft.density}
+                onChange={event => setDraft({ ...draft, density: event.target.value === "compact" ? "compact" : "comfortable" })}>
+                <option value="comfortable">Comfortable</option><option value="compact">Compact</option>
+              </select>
+            </label>
+            <label className="text-sm">Card opacity {draft.opacity}%
+              <input className="block w-full accent-lifeos-accent" type="range" aria-label="Card opacity" min={94} max={100} value={draft.opacity}
+                onChange={event => setDraft({ ...draft, opacity: event.target.valueAsNumber })} />
+            </label>
+            <label className="text-sm">Sidebar opacity {draft.sidebarOpacity}%
+              <input className="block w-full accent-lifeos-accent" type="range" aria-label="Sidebar opacity" min={85} max={100} value={draft.sidebarOpacity}
+                onChange={event => setDraft({ ...draft, sidebarOpacity: event.target.valueAsNumber })} />
+            </label>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={draft.glass}
+              onChange={event => setDraft({ ...draft, glass: event.target.checked,
+                opacity: event.target.checked && draft.opacity === 100 ? 96 : draft.opacity })} />Glass surfaces</label>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={draft.motion === "reduced"}
+              onChange={event => setDraft({ ...draft, motion: event.target.checked ? "reduced" : "system" })} />Reduce motion</label>
+          </div>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button variant="secondary" onClick={() => setDraft({ ...draft, glass: false, opacity: 100, sidebarOpacity: 100,
+              [palette]: { ...scene, dim: 100, blur: 0 } })}>High readability</Button>
+            <Button variant="ghost" onClick={() => setDraft(defaultAppearance())}>Reset appearance</Button>
+          </div>
+        </details>
+      </fieldset>
+      <div className="mt-4 flex flex-wrap gap-2">
+        <Button disabled={locked || !appearance.dirty || busy || importing} onClick={appearance.save}>{busy ? "Saving appearance…" : "Save appearance"}</Button>
+        {appearance.dirty && <Button variant="secondary" disabled={busy || importing} onClick={appearance.discard}>Discard preview</Button>}
+        {appearance.failed && <Button variant="secondary" disabled={busy || importing} onClick={appearance.reload}>Reload saved appearance</Button>}
+      </div>
+      {appearance.dirty && !busy && <p className="mt-2 text-xs text-lifeos-muted">Preview only. Save to keep your changes.</p>}
+      {importing ? <p className="mt-2 text-sm" role="status">Preparing your image…</p> : imageMessage && <p className="mt-2 text-sm" role="alert">{imageMessage}</p>}
+      {appearance.message && <p className="mt-2 text-sm" role={appearance.failed ? "alert" : "status"}>{appearance.message}</p>}
+      <p className="mt-3 text-xs text-lifeos-muted">Appearance stays in this browser, separate from workspace backups. Download your wallpaper to move it to another device.</p>
+    </section>
+  </Card>;
+}

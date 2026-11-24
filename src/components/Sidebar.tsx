@@ -141,6 +141,7 @@ export default function Sidebar({
     <aside
       id="lifeos-primary-navigation"
       aria-label="Primary navigation"
+      data-aurora-sidebar={personalNavigation || undefined}
       className={`fixed inset-y-0 left-0 z-[70] flex h-dvh w-[min(18rem,calc(100vw-2rem))] shrink-0 flex-col border-r border-lifeos-divider bg-lifeos-surface shadow-2xl shadow-black/20 transition-transform duration-300 ease-out lg:static lg:z-auto lg:h-full lg:w-64 lg:translate-x-0 lg:shadow-none ${
         mobileOpen
           ? "visible translate-x-0"

@@ -31,7 +31,7 @@ const PAGE_TITLES: Record<string, string> = {
 // Production shell extracted with its original markup and responsive classes.
 export default function AppShell({ currentPage, setCurrentPage, navigationOpen, setNavigationOpen, mainContentRef, notificationCenter, floatingControls, children, personalNavigation }: AppShellProps) {
  return (
-      <div className="flex h-dvh min-h-0 overflow-hidden bg-lifeos-app text-lifeos-text">
+      <div data-personal-shell={personalNavigation || undefined} className="flex h-dvh min-h-0 overflow-hidden bg-lifeos-app text-lifeos-text">
 
       <Sidebar
         personalNavigation={personalNavigation}

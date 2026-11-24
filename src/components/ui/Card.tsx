@@ -35,7 +35,7 @@ export default function Card({
   }[padding];
 
   return (
-    <div
+    <div data-lifeos-card=""
       className={`
         rounded-[var(--lifeos-radius-surface)]
         border
