@@ -8,6 +8,7 @@ import type { TaskExecutionAuthority } from "../tasks/taskExecutionBoundary";
 import {
   ARCHIVE_DATASETS, canonicalArchiveJSON, exportWorkspaceArchive, parseWorkspaceArchive,
 } from "./workspaceArchive.ts";
+import { DASHBOARD_DATASET, validDashboardRow } from "../../personal/widgets/widgetLayout.ts";
 
 type Options = Pick<LocalDatabaseOptions, "factory" | "channelFactory">;
 
@@ -47,6 +48,10 @@ export async function restoreWorkspaceCandidate(text: string, requester: TaskExe
         rows.push({ ...original, value: remapped });
       }
     }
+  }
+  for (const row of archive.data[DASHBOARD_DATASET] ?? []) {
+    check(validDashboardRow(row.value, "local:" + archive.workspaceId));
+    rows.push({ ...row, value: { ...row.value, owner, revision: 1 } });
   }
 
   const candidate = new LocalWorkspaceDatabase(identity, {
@@ -92,6 +97,8 @@ export async function restoreWorkspaceCandidate(text: string, requester: TaskExe
         check(verifyContent(verification.data[dataset]) === verifyContent(rows.filter(row => row.collection === dataset)));
       }
     }
+    check(verifyContent(verification.data[DASHBOARD_DATASET] ?? []) ===
+      verifyContent(rows.filter(row => row.collection === DASHBOARD_DATASET)));
     authorize();
     return { identity, inventory: verification.inventory };
   } finally {

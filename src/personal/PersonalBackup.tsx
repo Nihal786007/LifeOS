@@ -57,6 +57,7 @@ export function PersonalBackup({ workspace, children }: { workspace: PersonalWor
     <h2 className="text-xl font-bold">Workspace backups</h2>
     <p className="mt-2 text-sm text-lifeos-text-secondary">LifeOS cannot recover a forgotten backup password.</p>
     <p className="mt-1 text-sm text-lifeos-text-secondary">The protected file is encrypted. Your active device workspace uses browser storage.</p>
+    <p className="mt-1 text-sm text-lifeos-text-secondary">Saved dashboard widgets and their images travel with the workspace. Wallpaper stays in this browser.</p>
     <form className="mt-4 space-y-3" onSubmit={event => { event.preventDefault(); void save(true); }}>
       <label className="block">Backup password<input ref={password} type="password" autoComplete="new-password" required
         maxLength={1024} className="lifeos-input mt-1 block w-full" /></label>

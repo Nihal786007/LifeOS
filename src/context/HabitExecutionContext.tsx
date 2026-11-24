@@ -96,17 +96,17 @@ export function HabitExecutionProvider({
     useHabits();
 
   function executeLocal(habitId: number, date: string, completed: boolean) {
-    if (workspace?.identity.kind !== "local" || !habitRepository.executeLocal) return false;
+    if (workspace?.identity.kind !== "local" || !habitRepository.executeLocal) return;
     const expected = habitRepository.revision?.authorityOf(habitState);
     if (!expected) {
       setLocalError("Review saved Habits before trying again.");
-      return true;
+      return Promise.resolve(false);
     }
     setLocalError(null);
-    void habitRepository.executeLocal({ habitId, date, completed }, expected, workspace).catch(() => {
+    return habitRepository.executeLocal({ habitId, date, completed }, expected, workspace).then(() => workspace.isCurrent()).catch(() => {
       if (workspace.isCurrent()) setLocalError("Habit update was not confirmed. Review saved Habits before trying again.");
+      return false;
     });
-    return true;
   }
 
   // ========================================
@@ -258,7 +258,8 @@ export function HabitExecutionProvider({
     habitId: number,
     date: string
   ) {
-    if (executeLocal(habitId, date, true)) return;
+    const local = executeLocal(habitId, date, true);
+    if (local) return local;
     const timestamp =
       now();
 
@@ -306,7 +307,8 @@ export function HabitExecutionProvider({
     habitId: number,
     date: string
   ) {
-    if (executeLocal(habitId, date, false)) return;
+    const local = executeLocal(habitId, date, false);
+    if (local) return local;
     const result =
       HabitExecutionEngine.uncompleteHabit(
         habitState,

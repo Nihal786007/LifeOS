@@ -83,6 +83,7 @@ export function PersonalRestore({ registry, selection, controls }: {
     {candidate && <div className="space-y-2 rounded-xl border border-lifeos-border p-4">
       <p role="status" className="font-semibold">Restored workspace verified</p>
       <p>{candidate.inventory.tasks} tasks · {candidate.inventory["life-goals"]} goals · {candidate.inventory.captures} captures</p>
+      {candidate.inventory["dashboard-layout"] === 1 && <p className="text-sm">The backup includes a saved dashboard arrangement.</p>}
       {selection.active && <p className="text-sm">Your current workspace will remain saved. You can return to it.</p>}
       <Button disabled={busy} onClick={() => void switchTo(() => controls.activate(candidate))}>Open restored workspace</Button>
     </div>}

@@ -21,6 +21,7 @@ import { PersonalCommandPalette, type PersonalCommand } from "./PersonalCommandP
 const deterministicAtlas = new AtlasAIOrchestrator(null);
 const Statistics = lazy(() => import("../pages/Statistics"));
 const Reviews = lazy(() => import("../pages/Reviews"));
+const PersonalDashboard = lazy(() => import("./widgets/PersonalDashboard"));
 const LocalFocusApplication = lazy(() => import("../focus/LocalFocusApplication")
   .then(module => ({ default: module.LocalFocusApplication })));
 const pages = new Set(["dashboard", "planning", "tasks", "habits", "statistics", "reviews", "settings", "atlas", "focus"]);
@@ -129,9 +130,16 @@ export function PersonalApplication({ workspace, recovery }: {
     floatingControls={<><CaptureFab onClick={() => setCapture(true)} /><CaptureModal
       open={capture} onClose={() => setCapture(false)} onCapture={addCapture} />
       {commands && <PersonalCommandPalette onClose={() => setCommands(false)} onCommand={runCommand} />}</>}>
-    {page === "dashboard" && <DailyCommandCenter personal orchestrator={deterministicAtlas}
-      onNavigate={navigate} onOpenCapture={() => setCapture(true)}
-      onStartFocus={id => { setFocusTask(id); navigate("focus"); }} />}
+    {page === "dashboard" && (() => {
+      const openCapture = () => setCapture(true);
+      const openFocus = (id?: number) => { setFocusTask(id); navigate("focus"); };
+      const overview = <DailyCommandCenter personal orchestrator={deterministicAtlas}
+        onNavigate={navigate} onOpenCapture={openCapture} onStartFocus={openFocus} />;
+      return <Suspense fallback={overview}>
+        <PersonalDashboard key={workspace.database.name} overview={overview} workspace={workspace}
+          orchestrator={deterministicAtlas} navigation={{ navigate, openCapture, openFocus }} />
+      </Suspense>;
+    })()}
     {page === "planning" && <section data-personal-page="planning" aria-label="Planning workspace"><Planning onNavigate={navigate} /></section>}
     {page === "tasks" && <section data-personal-page="tasks" aria-label="Task workspace"><Tasks /></section>}
     {page === "habits" && <section data-personal-page="habits" aria-label="Habit workspace"><Habits /></section>}

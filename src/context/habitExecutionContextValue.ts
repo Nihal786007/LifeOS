@@ -26,12 +26,12 @@ export interface HabitExecutionContextValue {
   completeHabit: (
     habitId: number,
     date: string
-  ) => void;
+  ) => void | Promise<boolean>;
 
   uncompleteHabit: (
     habitId: number,
     date: string
-  ) => void;
+  ) => void | Promise<boolean>;
 
   toggleHabit: (
     habitId: number,

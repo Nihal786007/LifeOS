@@ -12,6 +12,7 @@ import type { TaskExecutionAuthority } from "../tasks/taskExecutionBoundary";
 import type { Task, LifeGoal, MonthlyTarget, WeeklyTarget } from "../../shared/types";
 import type { HabitCompletion, HabitDefinition } from "../../shared/habits";
 import type { AtlasMemoryItem } from "../../atlas/memory/types";
+import { DASHBOARD_DATASET, DASHBOARD_ID, validDashboardRow } from "../../personal/widgets/widgetLayout.ts";
 
 export const ARCHIVE_FORMAT = 1;
 export const MAX_ARCHIVE_BYTES = 16 * 1024 * 1024;
@@ -27,7 +28,7 @@ export const ARCHIVE_DATASETS = [
   "parent-execution-receipts", "focus-finalization-receipts",
 ] as const;
 type Dataset = typeof ARCHIVE_DATASETS[number];
-type Datasets = Record<Dataset, LocalRecord[]>;
+type Datasets = Record<Dataset, LocalRecord[]> & Partial<Record<typeof DASHBOARD_DATASET, LocalRecord[]>>;
 type Body = {
   format: 1;
   application: string;
@@ -35,7 +36,7 @@ type Body = {
   createdAt: string;
   workspaceId: string;
   data: Datasets;
-  inventory: Record<Dataset, number>;
+  inventory: Record<Dataset, number> & Partial<Record<typeof DASHBOARD_DATASET, number>>;
 };
 export type WorkspaceArchive = Body & { digest: string };
 
@@ -103,10 +104,19 @@ function validateDatasets(body: Body) {
   check(typeof body.workspaceId === "string" && uuid.test(body.workspaceId));
   const owner = workspaceKey(localWorkspaceIdentity(body.workspaceId));
   check(body.format === ARCHIVE_FORMAT && body.application === APP_RELEASE && body.schema === LOCAL_SCHEMA_VERSION && dateTime(body.createdAt));
-  check(recordObject(body.data) && recordObject(body.inventory) &&
-    Object.keys(body.data).length === ARCHIVE_DATASETS.length && Object.keys(body.inventory).length === ARCHIVE_DATASETS.length);
+  check(recordObject(body.data) && recordObject(body.inventory));
+  const hasDashboard = Object.hasOwn(body.data, DASHBOARD_DATASET);
+  const datasetCount = ARCHIVE_DATASETS.length + Number(hasDashboard);
+  check(Object.keys(body.data).length === datasetCount && Object.keys(body.inventory).length === datasetCount);
+  if (hasDashboard) {
+    const rows = body.data[DASHBOARD_DATASET];
+    check(Array.isArray(rows) && rows.length === 1 && body.inventory[DASHBOARD_DATASET] === 1);
+    const row = rows[0];
+    check(recordObject(row) && Object.keys(row).length === 3 && row.collection === DASHBOARD_DATASET &&
+      row.id === DASHBOARD_ID && validDashboardRow(row.value, owner));
+  }
   const domain = new Map<Dataset, Record<string, unknown>[]>();
-  let count = 0;
+  let count = Number(hasDashboard);
   for (const name of ARCHIVE_DATASETS) {
     const rows = body.data[name];
     check(Array.isArray(rows) && body.inventory[name] === rows.length);
@@ -195,10 +205,11 @@ export async function exportWorkspaceArchive(db: LocalWorkspaceDatabase, scope: 
   check(identity.kind === "local");
   const data = await db.transaction<Datasets>("readonly", tx => {
     const result = {} as Datasets;
-    let pending = ARCHIVE_DATASETS.length;
-    for (const name of ARCHIVE_DATASETS) tx.list(name, rows => {
+    const datasets = [...ARCHIVE_DATASETS, DASHBOARD_DATASET] as const;
+    let pending = datasets.length;
+    for (const name of datasets) tx.list(name, rows => {
       authorize();
-      result[name] = rows;
+      if (name !== DASHBOARD_DATASET || rows.length) result[name] = rows;
       if (--pending === 0) tx.result(result);
     });
   });
@@ -212,7 +223,7 @@ export async function exportWorkspaceArchive(db: LocalWorkspaceDatabase, scope: 
   }
   const body: Body = { format: ARCHIVE_FORMAT, application: APP_RELEASE, schema: LOCAL_SCHEMA_VERSION,
     createdAt: new Date().toISOString(), workspaceId: identity.workspaceId, data,
-    inventory: Object.fromEntries(ARCHIVE_DATASETS.map(name => [name, data[name].length])) as Body["inventory"] };
+    inventory: Object.fromEntries(Object.entries(data).map(([name, rows]) => [name, rows.length])) as Body["inventory"] };
   validateDatasets(body);
   const digest = await hash(canonicalArchiveJSON(body));
   const text = canonicalArchiveJSON({ ...body, digest });

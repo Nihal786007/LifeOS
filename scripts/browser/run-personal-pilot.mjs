@@ -8,9 +8,10 @@ import { release, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { containsBundleExposure } from "../ci/security-check.mjs";
+import { runNexusPilot } from "./nexus-pilot.mjs";
 
 const executable = process.argv[2];
-const screenshots = process.argv[3];
+const screenshots = process.argv.slice(3).find(arg => !arg.startsWith("--"));
 if (!executable) throw Error("Pass the absolute path of an installed Chromium browser");
 const tempRoot = await realpath(tmpdir());
 const profile = await mkdtemp(join(tempRoot, "lifeos-personal-pilot-"));
@@ -932,6 +933,48 @@ try {
   assert.deepEqual(await inventory(original.active), latest);
   const storage = await evaluate("navigator.storage.estimate()");
   console.log("PASS update waited for both clients and the pending save, then reopened offline with unchanged data");
+  if (process.argv.includes("--nexus")) {
+    const backupDir = join(profile, "nexus-backups");
+    await mkdir(backupDir);
+    await browser.send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: backupDir });
+    await startServer();
+    const applyUpdate = async () => {
+      const id = serveVersion("nexus-layout");
+      await requestUpdate();
+      await poll(async () => assert.equal(await evaluate(updateWaiting), true));
+      await stopChrome();
+      await stopServer();
+      await startChrome();
+      await attach((await browser.send("Target.createTarget", { url: "about:blank" })).targetId);
+      await browser.send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: backupDir });
+      await page.send("Page.navigate", { url: manifestId });
+      await see("Today overview");
+      assert.equal(await evaluate('document.getElementById("root").dataset.pilotVersion'), "nexus-layout");
+      assert.ok(await evaluate(`caches.keys().then(keys => keys.some(key => key.endsWith(${JSON.stringify(id)})))`));
+      await startServer();
+    };
+    const editInSecondWindow = async () => {
+      const current = targetId;
+      const other = (await browser.send("Target.createTarget", { url: "about:blank" })).targetId;
+      await attach(other);
+      await page.send("Page.navigate", { url: manifestId });
+      await see("Today overview");
+      await click("Edit dashboard");
+      await click("Resize Goals");
+      await click("Save layout");
+      await see("Today overview");
+      await browser.send("Target.closeTarget", { targetId: other });
+      await attach(current);
+    };
+    await runNexusPilot({ click, see, evaluate, poll, fill, key, inventory, selector, viewport, screenshot, selectBackup,
+      backupDir, applyUpdate, editInSecondWindow, reload: () => page.send("Page.reload"), insertText: text => page.send("Input.insertText", { text }),
+      changeNetwork: offline => page.send("Network.emulateNetworkConditions",
+        { offline, latency: 0, downloadThroughput: offline ? 0 : -1, uploadThroughput: offline ? 0 : -1 }),
+      verifyWallpaper: async () => {
+        if (appearance) { await verifyWallpaperLayer(); assert.deepEqual(await savedAppearance(), appearance); }
+      },
+    });
+  }
   assert.deepEqual(outside, []);
   assert.deepEqual(exceptions, []);
   assert.deepEqual(contentPolicyViolations, []);
