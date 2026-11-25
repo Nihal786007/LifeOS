@@ -128,7 +128,7 @@ export default function AppShell({ currentPage, setCurrentPage, navigationOpen, 
         className="min-w-0 flex-1 overflow-x-hidden overflow-y-auto p-4 pb-[calc(6rem+env(safe-area-inset-bottom,0px))] sm:p-6 sm:pb-[calc(6rem+env(safe-area-inset-bottom,0px))] lg:p-8"
       >
 
-        {children}
+        {personalNavigation ? <div key={currentPage} className="signature-page">{children}</div> : children}
 
       </main>
 

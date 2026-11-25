@@ -9,6 +9,8 @@ export interface AppearanceControls {
   busy: boolean;
   message: string;
   failed: boolean;
+  openingRequest: number;
+  replayOpening(): void;
   discard(): void;
   reload(): void;
   save(): void;

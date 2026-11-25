@@ -12,6 +12,7 @@ export function PersonalAppearanceProvider({ children }: { children: ReactNode }
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [attempt, retry] = useState(0);
+  const [openingRequest, requestOpening] = useState(0);
   const operation = useRef(false);
   const picture = useRef<HTMLImageElement>(null);
   const active = draft[resolvedTheme];
@@ -56,6 +57,7 @@ export function PersonalAppearanceProvider({ children }: { children: ReactNode }
   return <AppearanceContext.Provider value={{
     draft, setDraft: value => { if (!operation.current) { changeDraft(normalizeAppearance(value)); setMessage(""); setFailed(false); } },
     dirty: !!saved && saved.settings !== draft, locked: !saved, busy, message, failed,
+    openingRequest, replayOpening: () => requestOpening(value => value + 1),
     discard: () => { if (saved && !operation.current) { changeDraft(saved.settings); setMessage(""); setFailed(false); } },
     reload: () => { if (!operation.current) { setSaved(undefined); retry(value => value + 1); } },
     save: () => void persist(),

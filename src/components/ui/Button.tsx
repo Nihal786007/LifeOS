@@ -25,6 +25,7 @@ export default function Button({
   return (
     <button
       {...props}
+      data-lifeos-button={variant}
       className={`
         inline-flex
         items-center

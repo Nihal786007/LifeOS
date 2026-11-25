@@ -3,6 +3,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { AtlasSignal } from "./atlas/AtlasSignal";
 
 import {
   FaHouse,
@@ -90,7 +91,7 @@ export default function Sidebar({
     {
       id: "atlas",
       label: personalNavigation ? "ATLAS brief" : "Ask ATLAS",
-      icon: <FaRobot />,
+      icon: personalNavigation ? <AtlasSignal compact /> : <FaRobot />,
     },
     {
       id: "planning",
@@ -182,7 +183,9 @@ export default function Sidebar({
 
       <div className="aurora-brand flex items-start justify-between gap-4 border-b border-lifeos-border px-6 py-5">
 
-        <div>
+        <div className="aurora-brand-lockup">
+        {personalNavigation && <img className="signature-brand-mark" src="/personal/icon-192.png" alt=""
+          width="36" height="36" draggable={false} />}
 
         <h1 className="text-3xl font-semibold tracking-tight text-lifeos-text">
           LifeOS
@@ -235,6 +238,7 @@ export default function Sidebar({
                 key={item.id}
                 aria-label={personalNavigation ? item.label : undefined}
                 title={personalNavigation ? item.label : undefined}
+                data-signature-nav={personalNavigation ? item.label : undefined}
                 aria-current={active ? "page" : undefined}
                 onClick={() =>
                   navigateTo(
@@ -276,7 +280,7 @@ export default function Sidebar({
                   {item.icon}
                 </div>
 
-                <span className="font-medium">
+                <span className="aurora-nav-label font-medium">
                   {item.label}
                 </span>
               </button>

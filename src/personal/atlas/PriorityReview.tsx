@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import Button from "../../components/ui/Button";
 import Card from "../../components/ui/Card";
+import { AtlasSignal } from "../../components/atlas/AtlasSignal";
 import { localPriorityExecutor, prepareLocalPriority, priorityApproval, priorityReferences, type PriorityPreview } from "../../atlas/prime/localPriorityAction";
 import type { AtlasCanonicalState } from "../../atlas/state/types";
 import type { TaskPriority } from "../../shared/types";
@@ -17,6 +18,7 @@ export function PriorityReview({ workspace, state }: { workspace: PersonalWorksp
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [uncertain, setUncertain] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
   const tasks = state.tasks.filter(task => !task.completed).slice(0, 500);
   useEffect(() => { lifetime.current = true; return () => { lifetime.current = false; }; }, []);
   const current = () => lifetime.current && scope.isCurrent();
@@ -25,6 +27,7 @@ export function PriorityReview({ workspace, state }: { workspace: PersonalWorksp
     pending.current = true;
     setBusy(true);
     setNotice("");
+    setConfirmed(false);
     try {
       const result = await prepareLocalPriority(workspace.taskRepository, scope, Number(selected), priority, Date.now());
       if (!current()) return;
@@ -50,7 +53,10 @@ export function PriorityReview({ workspace, state }: { workspace: PersonalWorksp
       });
       if (!current()) return;
       if (result.status === "executed" && result.outcome?.operation.status === "succeeded" &&
-          result.outcome.operation.confirmation === "local-persisted") setNotice("Task priority saved on this device.");
+          result.outcome.operation.confirmation === "local-persisted") {
+        setConfirmed(true);
+        setNotice("Task priority saved on this device.");
+      }
       else if (result.status === "rejected") setNotice("Nothing was applied. The task or review may have changed. Review the latest task before preparing another change.");
       else {
         setUncertain(true);
@@ -67,7 +73,10 @@ export function PriorityReview({ workspace, state }: { workspace: PersonalWorksp
     }
   }
   return <Card className="space-y-3">
-    <h2 className="text-xl font-bold">Review a task adjustment</h2>
+    <h2 className="flex items-center gap-2 text-xl font-bold">
+      <AtlasSignal compact state={busy ? "working" : preview ? "approval" : uncertain ? "unavailable" : confirmed ? "confirmed" : "ready"} />
+      Review a task adjustment
+    </h2>
     <p className="text-sm text-lifeos-text-secondary">ATLAS can change the priority of one open task after you review it. Moving deadlines, changing commitments, and applying a whole plan are manual.</p>
     {preview ? <section aria-label="Exact priority preview" className="space-y-3 rounded-xl p-3 lifeos-surface-panel">
       <p className="break-words font-semibold">{preview.task.title} · Task {preview.task.id}</p>

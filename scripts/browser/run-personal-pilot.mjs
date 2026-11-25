@@ -12,9 +12,14 @@ import { runNexusPilot } from "./nexus-pilot.mjs";
 import { prepareHorizonFixtures, runHorizonPilot } from "./horizon-pilot.mjs";
 import { runPrimePilot } from "./prime-pilot.mjs";
 import { runEvolutionPilot } from "./evolution-pilot.mjs";
+import { proveFirstOpening, proveRepeatOpening, proveSignatureControls, proveSignatureInteractions, signatureRecorder } from "./signature-pilot.mjs";
 
 const executable = process.argv[2];
 const screenshots = process.argv.slice(3).find(arg => !arg.startsWith("--"));
+const signature = process.argv.includes("--signature");
+if (signature && !screenshots) throw Error("Pass an evidence directory for Signature motion recordings");
+const recorder = signature ? signatureRecorder(screenshots) : null;
+const openingOff = process.argv.includes("--opening-off");
 const horizonLive = process.argv.includes("--horizon-live");
 const horizonFixtures = process.argv.includes("--horizon");
 const horizon = horizonLive || horizonFixtures;
@@ -183,6 +188,7 @@ async function attach(id) {
     return row;
   });
   page = await connect(target.webSocketDebuggerUrl, message => {
+    recorder?.onEvent(page, message);
     if (message.method === "Page.windowOpen") newWindowRequest = message.params;
     if (message.method === "Network.requestWillBeSent") {
       const url = message.params.request.url;
@@ -389,7 +395,7 @@ try {
     await page.send("Emulation.setTouchEmulationEnabled", { enabled: false });
     await viewport(1366);
     await click("Collapse sidebar");
-    assert.ok(await evaluate('document.querySelector("[data-collapsed]").getBoundingClientRect().width <= 81'));
+    await poll(async () => assert.ok(await evaluate('document.querySelector("[data-collapsed]")?.getBoundingClientRect().width <= 81')));
     await click("Expand sidebar");
     await page.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "k", code: "KeyK", windowsVirtualKeyCode: 75, modifiers: 2 });
     await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "k", code: "KeyK", windowsVirtualKeyCode: 75, modifiers: 2 });
@@ -511,17 +517,41 @@ try {
     const displayed = await evaluate('[...document.querySelectorAll("p")].find(el => el.innerText.trim() === "Lifetime XP")?.nextElementSibling?.innerText.trim()');
     assert.equal(displayed, "+" + xp);
   }
+  if (signature) await recorder.start(page, "signature-cinematic");
   await page.send("Page.navigate", { url: origin + base });
   await see("Welcome to LifeOS");
+  if (signature) {
+    await proveFirstOpening({ evaluate, poll, screenshot });
+    await recorder.finish(page);
+  }
   await click("Start fresh");
   await see("Capture inbox");
   assert.equal(await evaluate("window.personalPilotSawLoading"), true);
   await evaluate("navigator.serviceWorker.ready.then(() => true)");
   await page.send("Page.reload");
   await see("Capture inbox");
+  if (signature) {
+    await proveRepeatOpening({ evaluate, poll, key });
+    await page.send("Network.emulateNetworkConditions", { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
+    await page.send("Page.reload");
+    await see("Capture inbox");
+    assert.equal(await evaluate("navigator.onLine"), false);
+    await proveRepeatOpening({ evaluate, poll, key });
+    await page.send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+    console.log("PASS first opening, short repeat, offline repeat and Escape dismissal");
+    await proveSignatureControls({ evaluate, poll, click, key, fill, viewport, screenshot, send: (...args) => page.send(...args) });
+    console.log("PASS opening Off persists, replay, Skip and reduced-motion still");
+  }
   await poll(async () => assert.equal(await evaluate("Boolean(navigator.serviceWorker.controller)"), true));
   await screenshot("empty-today");
   if (startupSamples) {
+    if (openingOff) {
+      await click("Settings");
+      await fill('select:has(option[value="automatic"])', "off");
+      await click("Save appearance");
+      await poll(async () => assert.equal(await evaluate('[...document.querySelectorAll("button")].find(button => button.textContent === "Save appearance")?.disabled'), true));
+      await click("Dashboard");
+    }
     await stopServer();
     const samples = [];
     for (let i = 0; i < startupSamples; i++) {
@@ -548,6 +578,7 @@ try {
             document.querySelector("main")?.innerText.includes("Edit dashboard");
           if (ready) {
             observer.disconnect();
+            audit.domReady = performance.now();
             requestAnimationFrame(() => requestAnimationFrame(() => { audit.ready = performance.now(); }));
           }
         });
@@ -558,11 +589,13 @@ try {
         const entry = await evaluate(`(() => {
           const audit = window.startupAudit;
           if (!audit?.ready) return;
-          const resources = performance.getEntriesByType("resource");
-          return { ms: Math.round(audit.ready), longTasks: audit.longTasks, frames: audit.frames,
+          const resources = performance.getEntriesByType("resource").filter(entry => entry.startTime <= audit.ready);
+          return { ms: Math.round(audit.ready), domReadyMs: Math.round(audit.domReady),
+            paintWaitMs: Math.round(audit.ready - audit.domReady), longTasks: audit.longTasks, frames: audit.frames,
             eagerConnectors: resources.filter(entry => /ConnectedWidgetView|connector-frame|transport-/.test(entry.name)).length,
             eagerPrime: resources.filter(entry => /PersonalMorningBrief|PrimeContextSummary|usePrimeDate-|RollingPlanning/.test(entry.name)).length,
             scripts: resources.filter(entry => new URL(entry.name).pathname.endsWith(".js")).length,
+            openingRequestedBeforeReady: resources.filter(entry => /OpeningFilm/.test(entry.name)).length,
             indexedDbOpens: audit.indexedDbOpens, lastIndexedDbOpenMs: audit.lastIndexedDbOpen,
             navigationResponseMs: Math.round(performance.getEntriesByType("navigation")[0]?.responseEnd ?? 0) };
         })()`);
@@ -574,12 +607,13 @@ try {
       const { metrics } = await page.send("Performance.getMetrics");
       const measuredMs = name => Math.round(1000 * (metrics.find(item => item.name === name)?.value ?? 0));
       samples.push({ ...measurement, scriptMs: measuredMs("ScriptDuration"),
-        layoutAndStyleMs: measuredMs("LayoutDuration") + measuredMs("RecalcStyleDuration") });
+        layoutAndStyleMs: measuredMs("LayoutDuration") + measuredMs("RecalcStyleDuration"),
+        heapBytesAtReady: metrics.find(item => item.name === "JSHeapUsedSize")?.value });
     }
     assert.deepEqual(outside, []);
     assert.deepEqual(exceptions, []);
     assert.deepEqual(contentPolicyViolations, []);
-    console.log(JSON.stringify({ browser: version.Browser, release: releaseManifest.id, samples }));
+    console.log(JSON.stringify({ browser: version.Browser, release: releaseManifest.id, openingOff, samples }));
   } else if (horizonLive) {
     await runHorizonPilot({ live: true, click, see, evaluate, poll, fill, selector, inventory, viewport, screenshot,
       reload: () => page.send("Page.reload"),
@@ -617,6 +651,11 @@ try {
   }
   async function runOfflinePilot() {
   const appearance = await appearancePilot();
+  if (signature) {
+    await recorder.start(page, "signature-controls");
+    await proveSignatureInteractions({ evaluate, poll, click, screenshot, send: (...args) => page.send(...args) });
+    await recorder.finish(page);
+  }
   await click("Planning");
   await click("New Goal");
   await see("New Life Goal");
@@ -661,8 +700,10 @@ try {
   await click("Add");
   await see("Synthetic standalone task");
   await click("Complete Synthetic standalone task");
+  if (signature) await see("Task completion saved");
   await click("Mark Synthetic standalone task incomplete");
   await poll(async () => assert.ok(await evaluate("Boolean(" + match("Complete Synthetic standalone task") + ")")));
+  if (signature) await poll(async () => assert.equal(await evaluate('Boolean(document.querySelector(".signature-commit"))'), false));
   console.log("PASS standalone task created, completed and reopened");
   await click("Habits");
   await fill('input[placeholder="e.g. Read 30 minutes"]', "Synthetic reading");
@@ -676,9 +717,11 @@ try {
   await click("Synthetic reading, " + today);
   await poll(async () => assert.equal(await evaluate(habitDay + '?.getAttribute("aria-pressed")'), "true"));
   await poll(async () => assert.ok((await inventory(initialWorkspace)).some(row => row.collection === "habit-completions")));
+  if (signature) await see("Habit completion saved");
   await click("Synthetic reading, " + today);
   await poll(async () => assert.equal(await evaluate(habitDay + '?.getAttribute("aria-pressed")'), "false"));
   await poll(async () => assert.ok(!(await inventory(initialWorkspace)).some(row => row.collection === "habit-completions")));
+  if (signature) await poll(async () => assert.equal(await evaluate('Boolean(document.querySelector(".signature-commit"))'), false));
   console.log("PASS habit recorded and reversed through the weekly tracker");
   await evaluate(match("Open Quick Capture") + ".focus()");
   await click("Open Quick Capture");
@@ -722,8 +765,15 @@ try {
   await fill("#local-focus-duration", "1");
   await click("Save confirmed duration");
   await see("Focus session saved.");
+  if (signature) await recorder.start(page, "signature-confirmed-completion");
   await click("Complete Task");
   await see("Capture inbox");
+  if (signature) {
+    await see("Task completion saved");
+    await screenshot("signature-confirmed-completion");
+    await delay(950);
+    await recorder.finish(page);
+  }
   await page.send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
   console.log("PASS loaded offline Focus and canonical task completion");
   const startup = performance.now();
@@ -1067,6 +1117,10 @@ try {
   else await page.send("Page.navigate", { url: manifestId });
   await see("Capture inbox");
   assert.equal(await evaluate('document.getElementById("root").dataset.pilotVersion'), "updated");
+  if (signature) {
+    await delay(500);
+    assert.equal(await evaluate('Boolean(document.querySelector("[data-signature-film]"))'), false, "Recovering Focus suppresses the opening");
+  }
   assert.ok(await evaluate(`caches.keys().then(keys => keys.some(key => key.endsWith(${JSON.stringify(nextId)})))`));
   assert.deepEqual(await inventory(original.active), latest);
   if (appearance) {

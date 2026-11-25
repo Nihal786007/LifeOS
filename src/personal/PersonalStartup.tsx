@@ -4,6 +4,7 @@ import Button from "../components/ui/Button";
 import type { PersonalRegistry, PersonalSelection, PersonalWorkspace, VerifiedCandidate } from "./personalRegistry";
 import { LocalStorageError } from "../data/local/localStorageError";
 import { PersonalRestore } from "./PersonalRestore";
+import { PersonalOpening } from "./appearance/PersonalOpening";
 
 interface Props {
   registry: PersonalRegistry;
@@ -103,12 +104,15 @@ export function PersonalStartup({ registry, workspaceView: WorkspaceView }: Prop
     }),
   };
 
+  const opening = <PersonalOpening ready={view.phase === "ready" && !switchingUi}
+    workspace={view.phase === "ready" ? view.result.workspace : null} />;
   if (view.phase === "ready" && view.result.workspace) return <>
+    {opening}
     {switchingUi && <p role="status" className="px-4 py-2">Switching workspace…</p>}
     <div inert={switchingUi}><WorkspaceView registry={registry} workspace={view.result.workspace} selected={view.result} controls={controls} /></div>
   </>;
 
-  return <main data-personal-startup="" className="bg-lifeos-app min-h-dvh px-4 py-12 text-lifeos-text">
+  return <>{opening}<main data-personal-startup="" className="bg-lifeos-app min-h-dvh px-4 py-12 text-lifeos-text">
     <section className="lifeos-surface-panel mx-auto max-w-xl space-y-5 p-6 sm:p-8">
       <h1 className="text-3xl font-bold">Welcome to LifeOS</h1>
       {view.phase === "loading" && <p role="status">Opening your local workspace…</p>}
@@ -125,5 +129,5 @@ export function PersonalStartup({ registry, workspaceView: WorkspaceView }: Prop
         <div inert={switchingUi}><PersonalRestore registry={registry} selection={view.result.selection} controls={controls} /></div>
       </>}
     </section>
-  </main>;
+  </main></>;
 }

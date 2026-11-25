@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import Button from "../components/ui/Button";
 import Card from "../components/ui/Card";
+import { AtlasSignal } from "../components/atlas/AtlasSignal";
 import { useAtlasCanonicalState } from "../atlas/state/useAtlasCanonicalState";
 import { composeDailyPlan } from "../atlas/dailyPlan/composeDailyPlan";
 import type { AtlasAIOrchestrator } from "../atlas/orchestration/AtlasAIOrchestrator";
@@ -21,9 +22,12 @@ export function PersonalMorningBrief({ orchestrator, navigate, workspace }: {
 
   return <div className="mx-auto max-w-5xl space-y-5">
     <header className="lifeos-page-header flex flex-wrap items-start justify-between gap-4">
-      <div>
+      <div className="flex min-w-0 items-start gap-3">
+        <AtlasSignal state={!plan ? "unavailable" : plan.sequence.length || plan.warnings.length ? "available" : "ready"} />
+        <div className="min-w-0">
         <h1 className="lifeos-page-title">ATLAS morning brief</h1>
         <p className="lifeos-page-description">See what fits today, protect your commitments, and compare changes before making them.</p>
+        </div>
       </div>
       <Button variant="secondary" onClick={refresh}>Refresh brief</Button>
     </header>

@@ -3,7 +3,7 @@ import Button from "../../components/ui/Button";
 import Card from "../../components/ui/Card";
 import { useTheme } from "../../theme/themeContext";
 import { usePersonalAppearance } from "./appearanceContext";
-import { accentColors, accents, background, defaultAppearance, defaultBackdrop, MIN_GLASS_OPACITY, photoFormats, scenes, wallpaperGlass, type Backdrop, type Palette, type PersonalAppearance, type Scene } from "./appearancePreferences";
+import { accentColors, accents, background, defaultAppearance, defaultBackdrop, MIN_GLASS_OPACITY, openingChoices, photoFormats, scenes, wallpaperGlass, type Backdrop, type Palette, type PersonalAppearance, type Scene } from "./appearancePreferences";
 import { optimizeWallpaper } from "./wallpaperImage";
 
 const labels: Record<Scene, string> = {
@@ -61,6 +61,19 @@ export function AppearanceStudio() {
         {(["light", "dark", "system"] as const).map(value => <Button key={value} variant="secondary"
           aria-pressed={theme.preference === value} onClick={() => theme.setPreference(value)} className="capitalize">{value}</Button>)}
       </div>
+      <fieldset className="mt-5 flex flex-wrap items-end gap-3" disabled={locked || busy || importing}>
+        <legend className="mb-2 text-sm font-semibold">Opening sequence</legend>
+        <label className="block min-w-0 text-sm">Play on startup
+          <select className="lifeos-field mt-1 block max-w-full" value={draft.opening} onChange={event => {
+            const opening = openingChoices.find(choice => choice === event.target.value);
+            if (opening) setDraft({ ...draft, opening });
+          }}>
+            <option value="automatic">Full first, then short</option>
+            <option value="full">Full</option><option value="short">Short</option><option value="off">Off</option>
+          </select>
+        </label>
+        <Button type="button" variant="secondary" onClick={appearance.replayOpening}>Replay opening</Button>
+      </fieldset>
       <fieldset disabled={locked || busy || importing} className="mt-5 space-y-4">
         <legend className="mb-2 text-sm font-semibold">Wallpaper</legend>
         <label className="block text-sm">Customize for

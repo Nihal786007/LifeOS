@@ -53,7 +53,6 @@
 .aurora-root #personal-appearance:focus-visible { outline: 2px solid var(--lifeos-focus); outline-offset: .5rem; border-radius: .25rem; }
 .aurora-root .aurora-nav-items { display: grid; gap: .25rem; }
 .aurora-root .aurora-nav-items > button { min-height: 2.75rem; margin: 0; padding-block: .5rem; border-radius: .75rem; transition-property: color, background-color, border-color; }
-.aurora-root .aurora-nav-items > button[aria-current="page"] { box-shadow: inset 3px 0 var(--lifeos-accent); }
 .aurora-root .aurora-command-row[data-highlighted="true"], .aurora-root .aurora-command-row:hover { background: var(--lifeos-selected); }
 .aurora-root button { transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease, color 140ms ease; }
 .aurora-root button:not(:disabled):active { box-shadow: inset 0 0 0 1px var(--lifeos-border); }
@@ -63,8 +62,6 @@
   border-color: var(--lifeos-success);
   box-shadow: none;
 }
-.aurora-root dialog[open] { animation: aurora-dialog-enter 140ms ease-out both; }
-@keyframes aurora-dialog-enter { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
 .aurora-settings-links a { border: 1px solid var(--lifeos-border); border-radius: .65rem; padding: .55rem .75rem; font-size: .875rem; }
 .aurora-root .aurora-hero {
   background: radial-gradient(ellipse at 12% 5%, color-mix(in srgb, var(--lifeos-accent) 15%, transparent), transparent 58%),
@@ -122,7 +119,7 @@
 }
 @media (min-width: 1024px) {
   .aurora-root [data-aurora-sidebar][data-collapsed] { width: 5rem; }
-  .aurora-root [data-collapsed] :is(.aurora-brand h1, .aurora-sidebar-description, .aurora-nav-items button span, .aurora-command-trigger span, .aurora-command-trigger kbd, .aurora-profile-text) { display: none; }
+  .aurora-root [data-collapsed] :is(.aurora-brand h1, .aurora-sidebar-description, .aurora-nav-label, .aurora-command-trigger span, .aurora-command-trigger kbd, .aurora-profile-text) { display: none; }
   .aurora-root [data-collapsed] :is(.aurora-brand, .aurora-sidebar-nav) { padding-inline: .65rem; }
   .aurora-root [data-collapsed] :is(.aurora-nav-items button, .aurora-command-trigger) { justify-content: center; padding-inline: 0; }
 }

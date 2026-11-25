@@ -3,6 +3,8 @@ export const accents = ["ocean", "violet", "jade", "amber"] as const;
 export type Scene = typeof scenes[number];
 export type Accent = typeof accents[number];
 export type Palette = "light" | "dark";
+export const openingChoices = ["automatic", "full", "short", "off"] as const;
+export type OpeningChoice = typeof openingChoices[number];
 
 export interface Backdrop {
   scene: Scene;
@@ -24,6 +26,7 @@ export interface PersonalAppearance {
   accent: Accent;
   density: "comfortable" | "compact";
   motion: "system" | "reduced";
+  opening: OpeningChoice;
   glass: boolean;
   opacity: number;
   sidebarOpacity: number;
@@ -42,7 +45,7 @@ export function defaultBackdrop(palette: Palette): Backdrop {
 
 export function defaultAppearance(): PersonalAppearance {
   return { light: defaultBackdrop("light"), dark: defaultBackdrop("dark"), accent: "ocean",
-    density: "comfortable", motion: "system", glass: false, opacity: 100, sidebarOpacity: 100 };
+    density: "comfortable", motion: "system", opening: "automatic", glass: false, opacity: 100, sidebarOpacity: 100 };
 }
 
 export function wallpaperGlass(appearance: PersonalAppearance, palette: Palette): PersonalAppearance {
@@ -72,6 +75,7 @@ export function normalizeAppearance(value: unknown): PersonalAppearance {
   return { light: backdrop(input.light, "light"), dark: backdrop(input.dark, "dark"),
     accent: accents.find(choice => input.accent === choice) ?? "ocean", density: input.density === "compact" ? "compact" : "comfortable",
     motion: input.motion === "reduced" ? "reduced" : "system", glass: input.glass === true,
+    opening: openingChoices.find(choice => input.opening === choice) ?? "automatic",
     opacity: number(input.opacity, MIN_GLASS_OPACITY, 100, 100),
     sidebarOpacity: number(input.sidebarOpacity, MIN_GLASS_OPACITY, 100, 100) };
 }

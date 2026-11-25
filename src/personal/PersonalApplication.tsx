@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import AppShell from "../components/AppShell";
 import Button from "../components/ui/Button";
 import Card from "../components/ui/Card";
+import { AtlasSignal } from "../components/atlas/AtlasSignal";
 import CaptureFab from "../components/capture/CaptureFab";
 import CaptureModal from "../components/capture/CaptureModal";
 import DailyCommandCenter from "../dashboard/DailyCommandCenter";
@@ -33,7 +34,7 @@ function PrimeContext({ workspace, page, onOpen }: { workspace: PersonalWorkspac
   const [open, setOpen] = useState(false);
   return <details className="lifeos-surface-panel mx-auto mb-4 max-w-7xl p-4"
     onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary className="cursor-pointer font-semibold">{page === "planning" ? "Check goal feasibility with ATLAS" : "Review what fits today with ATLAS"}</summary>
+    <summary className="cursor-pointer font-semibold"><AtlasSignal compact /> {page === "planning" ? "Check goal feasibility with ATLAS" : "Review what fits today with ATLAS"}</summary>
     {open && <Suspense fallback={loadingPage}><PrimeContextSummary workspace={workspace} page={page} onOpen={onOpen} /></Suspense>}
   </details>;
 }

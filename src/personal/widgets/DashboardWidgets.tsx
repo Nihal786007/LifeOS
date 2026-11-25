@@ -1,6 +1,7 @@
 import { Suspense, useEffect, useMemo, useState } from "react";
 import Button from "../../components/ui/Button";
 import Card from "../../components/ui/Card";
+import { AtlasSignal } from "../../components/atlas/AtlasSignal";
 import type { AtlasAIOrchestrator } from "../../atlas/orchestration/AtlasAIOrchestrator";
 import { useAtlasCanonicalState } from "../../atlas/state/useAtlasCanonicalState";
 import { buildDailyCommandCenter } from "../../dashboard/dailyCommandCenterModel";
@@ -34,7 +35,9 @@ export default function DashboardWidgets({ widgets, workspace, orchestrator, nav
         aria-labelledby={`widget-${widget.id}`}>
         <Card className="h-full">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-lg font-bold" id={`widget-${widget.id}`}>{entry.name}</h2>
+            <h2 className="flex items-center gap-2 text-lg font-bold" id={`widget-${widget.id}`}>
+              {widget.type === "atlas" && <AtlasSignal compact state={recommendation ? "available" : "ready"} />}{entry.name}
+            </h2>
             {entry.destination && <Button variant="ghost" onClick={() => navigation.navigate(entry.destination!)}>Open {entry.name}</Button>}
           </div>
           <Suspense fallback={<p role="status" className="text-sm text-lifeos-text-secondary">Opening widget…</p>}>

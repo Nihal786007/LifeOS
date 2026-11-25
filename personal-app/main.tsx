@@ -7,6 +7,7 @@ import { PersonalWorkspaceView } from "./PersonalWorkspaceView";
 import { enablePersonalInstallation } from "./pwa/personalInstallation";
 import { PersonalAppearanceProvider } from "../src/personal/appearance/PersonalAppearanceProvider";
 import "./personal.css";
+import "./signature.css";
 
 const registry = new PersonalRegistry();
 enablePersonalInstallation();

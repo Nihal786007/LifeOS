@@ -1,0 +1,182 @@
+.aurora-root {
+  --signature-glint: rgb(255 255 255 / 12%);
+  --signature-depth: rgb(2 8 18 / 32%);
+  --signature-control-speed: 140ms;
+  --signature-control-ease: cubic-bezier(.2,.7,.2,1);
+}
+:root[data-theme="light"] .aurora-root {
+  --signature-glint: rgb(255 255 255 / 70%);
+  --signature-depth: rgb(31 53 77 / 12%);
+}
+
+/* Shared controls use the active palette over a solid base for legibility. */
+.aurora-root :is([data-lifeos-button], .lifeos-icon-button, .aurora-command-trigger, [data-signature-nav]) {
+  --signature-fill: var(--lifeos-elevated);
+  --signature-edge: var(--lifeos-border);
+  --signature-light: var(--signature-glint);
+  border: 1px solid var(--signature-edge);
+  background: var(--signature-fill);
+  background: linear-gradient(155deg, var(--signature-light), transparent 47%), var(--signature-fill);
+  box-shadow: inset 0 1px var(--signature-glint), 0 2px 5px var(--signature-depth);
+  transition: background-color var(--signature-control-speed), border-color var(--signature-control-speed),
+    box-shadow var(--signature-control-speed), color var(--signature-control-speed),
+    transform var(--signature-control-speed) var(--signature-control-ease);
+}
+.aurora-root [data-lifeos-button="primary"] {
+  --signature-fill: var(--lifeos-accent);
+  --signature-edge: color-mix(in srgb, var(--lifeos-accent) 75%, var(--lifeos-text));
+  --signature-light: rgb(255 255 255 / 12%);
+}
+.aurora-root [data-lifeos-button="danger"] {
+  --signature-fill: var(--lifeos-danger);
+  --signature-edge: color-mix(in srgb, var(--lifeos-danger) 78%, var(--lifeos-text));
+  --signature-light: rgb(255 255 255 / 7%);
+}
+.aurora-root [data-lifeos-button="ghost"] {
+  --signature-fill: var(--lifeos-surface);
+  --signature-edge: transparent;
+  --signature-light: transparent;
+  box-shadow: none;
+}
+.aurora-root [data-signature-nav] {
+  position: relative;
+  --signature-fill: color-mix(in srgb, var(--lifeos-elevated) 90%, transparent);
+  --signature-edge: color-mix(in srgb, var(--lifeos-border) 69%, transparent);
+}
+.aurora-root :is([data-signature-nav][aria-current="page"], [data-lifeos-button][aria-pressed="true"]) {
+  --signature-fill: var(--lifeos-selected);
+  --signature-edge: color-mix(in srgb, var(--lifeos-accent) 65%, var(--lifeos-border));
+  color: var(--lifeos-text);
+  box-shadow: inset 3px 0 var(--lifeos-accent), inset 0 1px var(--signature-glint), 0 2px 6px var(--signature-depth);
+}
+.aurora-root :is([data-lifeos-button], .lifeos-icon-button, .aurora-command-trigger, [data-signature-nav]):not(:disabled):active {
+  transform: translateY(1px);
+  box-shadow: inset 0 2px 5px var(--signature-depth);
+}
+.aurora-root :is([data-lifeos-button], .lifeos-icon-button, .aurora-command-trigger, [data-signature-nav], .lifeos-field, summary):focus-visible {
+  outline: 2px solid var(--lifeos-focus);
+  outline-offset: 3px;
+}
+.aurora-root [data-lifeos-button]:disabled { box-shadow: none; opacity: .54; }
+@media (hover: hover) {
+  .aurora-root :is([data-lifeos-button], .lifeos-icon-button, .aurora-command-trigger, [data-signature-nav]):not(:disabled):hover:not(:active) {
+    transform: translateY(-1px);
+    border-color: color-mix(in srgb, var(--signature-edge) 42%, var(--lifeos-text));
+    box-shadow: inset 0 1px var(--signature-glint), 0 5px 12px var(--signature-depth);
+    opacity: 1;
+  }
+}
+.aurora-root .aurora-brand {
+  align-items: center;
+  gap: .6rem;
+  padding: 1.15rem .95rem;
+}
+.aurora-brand-lockup { min-inline-size: 0; display: grid; align-items: center; column-gap: .65rem; }
+.aurora-root .aurora-brand-lockup:has(.signature-brand-mark) { grid-template-columns: auto minmax(0, 1fr); }
+.signature-brand-mark { grid-row: span 2; border-radius: .65rem; border: 1px solid #71acc86d; }
+.aurora-root .aurora-brand h1 { font-size: 1.32rem; line-height: 1.12; }
+.aurora-root .aurora-brand p { margin-top: .14rem; font-size: .72rem; }
+.aurora-root .aurora-sidebar-nav { padding-block: .6rem; }
+.aurora-root .aurora-sidebar-nav > p { margin-block-end: .65rem; }
+.aurora-root .aurora-nav-items > button { min-height: 42px; gap: .75rem; }
+.aurora-root .aurora-sidebar-collapse svg { transition: transform 180ms var(--signature-control-ease); }
+@media (max-width: 1023px) {
+  .aurora-root .aurora-nav-items > button { min-height: 44px; }
+}
+@media (min-width: 1024px) {
+  .aurora-root [data-aurora-sidebar] { transition: width 180ms var(--signature-control-ease); }
+  .aurora-root [data-collapsed] .aurora-brand { flex-direction: column; }
+  .aurora-root [data-collapsed] .aurora-brand-lockup { display: block; }
+}
+@media (min-width: 1024px) and (min-height: 720px) {
+  .aurora-root [data-collapsed] .aurora-sidebar-nav { overflow: visible; }
+  .aurora-root [data-collapsed] [data-signature-nav]:is(:hover, :focus-visible)::after {
+    content: attr(data-signature-nav);
+    position: absolute;
+    z-index: 2;
+    inset: 50% auto auto calc(100% + .65rem);
+    translate: 0 -50%;
+    padding: .35rem .6rem;
+    white-space: nowrap;
+    border: 1px solid var(--lifeos-border);
+    border-radius: .5rem;
+    background: var(--lifeos-surface);
+    color: var(--lifeos-text);
+    pointer-events: none;
+  }
+}
+
+.aurora-root .signature-page { animation: signature-page-enter 190ms var(--signature-control-ease) both; }
+.aurora-root [data-lifeos-card] { box-shadow: inset 0 1px var(--signature-glint), var(--lifeos-shadow-surface); }
+.aurora-root .lifeos-field { box-shadow: inset 0 1px 3px var(--signature-depth); }
+.aurora-root :is([role="tab"][aria-selected="true"], summary:hover) { color: var(--lifeos-accent); }
+.aurora-root .lifeos-empty-state { border-style: solid; box-shadow: inset 0 1px var(--signature-glint); }
+.aurora-root main { scrollbar-width: thin; scrollbar-color: var(--lifeos-border) transparent; }
+.aurora-root dialog[open] :is([data-lifeos-card], .lifeos-surface-panel) {
+  border-color: color-mix(in srgb, var(--lifeos-border) 68%, var(--lifeos-accent));
+}
+.aurora-root dialog[open] { animation: signature-page-enter 190ms var(--signature-control-ease) both; }
+.aurora-root .aurora-focus main { animation: signature-page-enter 200ms var(--signature-control-ease) both; }
+.aurora-root [data-focus-timer] { font-variant-numeric: tabular-nums; }
+.aurora-root progress { accent-color: var(--lifeos-accent); }
+@keyframes signature-page-enter { from { opacity: .78; } to { opacity: 1; } }
+
+.signature-atlas-signal {
+  --signal: var(--lifeos-accent);
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  inline-size: 2.6rem;
+  block-size: 2.6rem;
+  border-radius: .91rem;
+  border: 1px solid color-mix(in srgb, var(--signal) 62%, var(--lifeos-border));
+  background: radial-gradient(circle at 30% 18%, color-mix(in srgb, var(--signal) 28%, transparent), transparent 71%), var(--lifeos-surface);
+  box-shadow: inset 0 1px var(--signature-glint);
+  vertical-align: middle;
+}
+.signature-atlas-signal[data-compact] { inline-size: 1.3rem; block-size: 1.3rem; border-radius: .45rem; }
+.signature-atlas-signal > span {
+  display: block;
+  inline-size: 47%;
+  block-size: 47%;
+  border: 1px solid var(--signal);
+  border-radius: 25%;
+  transform: rotate(45deg);
+  background: radial-gradient(circle, var(--signal) 27%, transparent 31%);
+}
+.signature-atlas-signal[data-atlas-signal="approval"] { --signal: var(--lifeos-warning, #d5a460); }
+.signature-atlas-signal[data-atlas-signal="confirmed"] { --signal: var(--lifeos-success); }
+.signature-atlas-signal[data-atlas-signal="unavailable"] { --signal: var(--lifeos-danger); }
+.signature-atlas-signal[data-atlas-signal="working"] > span { animation: signature-signal 850ms ease-in-out 3; }
+@keyframes signature-signal {
+  0%, 100% { opacity: 1; transform: rotate(45deg) scale(1); }
+  50% { opacity: .58; transform: rotate(45deg) scale(.83); }
+}
+.signature-commit {
+  position: fixed;
+  z-index: 50;
+  inset: auto auto max(1rem, env(safe-area-inset-bottom)) 50%;
+  max-inline-size: calc(100vw - 2rem);
+  padding: .7rem 1rem;
+  border: 1px solid var(--lifeos-success);
+  border-radius: .9rem;
+  background: var(--lifeos-surface);
+  color: var(--lifeos-text);
+  box-shadow: var(--lifeos-shadow-surface);
+  translate: -50% 0;
+  pointer-events: none;
+  animation: signature-page-enter 200ms var(--signature-control-ease);
+}
+@media (prefers-reduced-motion: reduce) {
+  .aurora-root :is(.signature-page, dialog[open], .aurora-focus main, .signature-atlas-signal > span, .signature-commit) {
+    animation: none !important;
+  }
+  .aurora-root :is([data-lifeos-button], .lifeos-icon-button, .aurora-command-trigger, [data-signature-nav], [data-aurora-sidebar], .aurora-sidebar-collapse svg) {
+    transition: none !important;
+  }
+}
+.aurora-root[data-motion="reduced"] :is([data-lifeos-button], .lifeos-icon-button, .aurora-command-trigger, [data-signature-nav]),
+.aurora-root[data-motion="reduced"] :is([data-lifeos-button], .lifeos-icon-button, .aurora-command-trigger, [data-signature-nav]):is(:hover, :active) { transform: none; }
+@media (prefers-reduced-motion: reduce) {
+  .aurora-root :is([data-lifeos-button], .lifeos-icon-button, .aurora-command-trigger, [data-signature-nav]):is(:hover, :active) { transform: none; }
+}

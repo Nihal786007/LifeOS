@@ -8,7 +8,7 @@ const store = "preferences";
 const key = "current";
 export interface AppearanceSnapshot { revision: number; settings: PersonalAppearance }
 
-export async function readOrSaveAppearance(factory: IDBFactory, write?: AppearanceSnapshot): Promise<AppearanceSnapshot> {
+async function openAppearance(factory: IDBFactory) {
   const { promise } = openLocalConnection({ factory, name: APPEARANCE_DATABASE, version: 1,
     upgrade(database, _transaction, oldVersion) {
       if (oldVersion !== 0) throw new LocalStorageError("schema-mismatch");
@@ -16,8 +16,14 @@ export async function readOrSaveAppearance(factory: IDBFactory, write?: Appearan
     }, onRetired() {}, onUnexpectedClose() {},
   });
   const db = await promise;
+  if (db.objectStoreNames.length === 1 && db.objectStoreNames.contains(store)) return db;
+  db.close();
+  throw new LocalStorageError("schema-mismatch");
+}
+
+export async function readOrSaveAppearance(factory: IDBFactory, write?: AppearanceSnapshot): Promise<AppearanceSnapshot> {
+  const db = await openAppearance(factory);
   try {
-    if (db.objectStoreNames.length !== 1 || !db.objectStoreNames.contains(store)) throw new LocalStorageError("schema-mismatch");
     return await new Promise<AppearanceSnapshot>((resolve, reject) => {
       const transaction = db.transaction(store, write ? "readwrite" : "readonly");
       const target = transaction.objectStore(store);
@@ -48,6 +54,25 @@ export async function readOrSaveAppearance(factory: IDBFactory, write?: Appearan
           transaction.abort();
         }
       };
+    });
+  } finally { db.close(); }
+}
+
+/** Device metadata lives beside appearance settings without changing their revision. */
+export async function claimFirstOpening(factory: IDBFactory): Promise<boolean> {
+  const db = await openAppearance(factory);
+  try {
+    return await new Promise<boolean>((resolve, reject) => {
+      const transaction = db.transaction(store, "readwrite");
+      const target = transaction.objectStore(store);
+      const request = target.get("opening-seen");
+      let first = false;
+      request.onsuccess = () => {
+        first = request.result === undefined;
+        if (first) target.put(1, "opening-seen");
+      };
+      transaction.oncomplete = () => resolve(first);
+      transaction.onabort = () => reject(transaction.error ?? new LocalStorageError("aborted"));
     });
   } finally { db.close(); }
 }

@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import Button from "../../components/ui/Button";
 import Card from "../../components/ui/Card";
 import Modal from "../../components/ui/Modal";
@@ -267,11 +267,37 @@ export default function DashboardEditor({ widgets, update, close, reset, save, b
   const [library, setLibrary] = useState(false);
   const [openSettings, setOpenSettings] = useState<string>();
   const [imageBusy, setImageBusy] = useState(false);
+  const widgetList = useRef<HTMLOListElement>(null);
+  const previousPositions = useRef<Map<string, DOMRect> | null>(null);
+  useLayoutEffect(() => {
+    const previous = previousPositions.current;
+    previousPositions.current = null;
+    if (!previous) return;
+    const animations: Animation[] = [];
+    widgetList.current?.querySelectorAll<HTMLElement>("[data-widget-instance]").forEach(element => {
+      const before = previous.get(element.dataset.widgetInstance ?? "");
+      if (!before) return;
+      const after = element.getBoundingClientRect();
+      const x = before.left - after.left;
+      const y = before.top - after.top;
+      if (x || y) animations.push(element.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: "none" }],
+        { duration: 180, easing: "cubic-bezier(.2,.75,.25,1)" }));
+    });
+    return () => animations.forEach(animation => animation.cancel());
+  }, [widgets]);
   const disabled = busy || imageBusy;
   function replace(widget: WidgetInstance) { update(widgets.map(item => item.id === widget.id ? widget : item)); }
   function move(index: number, delta: number) {
     const other = index + delta;
     if (other < 0 || other >= widgets.length) return;
+    if (typeof Element.prototype.animate === "function" && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches &&
+        !widgetList.current?.closest('[data-motion="reduced"]')) {
+      const positions = new Map<string, DOMRect>();
+      widgetList.current?.querySelectorAll<HTMLElement>("[data-widget-instance]").forEach(element => {
+        if (element.dataset.widgetInstance) positions.set(element.dataset.widgetInstance, element.getBoundingClientRect());
+      });
+      previousPositions.current = positions;
+    }
     const next = [...widgets];
     [next[other], next[index]] = [next[index], next[other]];
     update(next);
@@ -283,11 +309,11 @@ export default function DashboardEditor({ widgets, update, close, reset, save, b
       <Button onClick={close} variant="secondary" disabled={disabled}>Cancel changes</Button>
       <Button onClick={reset} variant="secondary" disabled={disabled}>Reset to default</Button>
     </div>
-    <ol className="nexus-grid">
+    <ol ref={widgetList} className="nexus-grid">
       {widgets.map((widget, index) => {
         const definition = widgetRegistry[widget.type];
         const settings = openSettings === widget.id;
-        return <li data-widget-size={widget.size} key={widget.id} className="min-w-0">
+        return <li data-widget-instance={widget.id} data-widget-size={widget.size} key={widget.id} className="min-w-0">
           <Card>
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h3 className="text-lg font-semibold" id={`nexus-edit-${widget.id}`} tabIndex={-1}>{definition.name}</h3>
