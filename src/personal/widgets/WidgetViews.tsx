@@ -18,6 +18,7 @@ export interface WidgetNavigation {
   openCapture(): void;
   openInbox(): void;
   openFocus(): void;
+  setConnection(id: string, enabled: boolean): Promise<void>;
 }
 
 export interface WidgetViewProps {
@@ -223,6 +224,7 @@ export function PersonalView({ widget, now }: WidgetViewProps) {
     <p className="break-words font-semibold">{widget.config.title}</p>
     {widget.config.description && <p className="break-words text-sm text-lifeos-text-secondary">{widget.config.description}</p>}
     <SourceLink url={widget.config.url} label="Open bookmark" />
+    {widget.config.reviewedAt && <p className="text-xs text-lifeos-text-secondary">Source reviewed by you on {widget.config.reviewedAt}</p>}
   </>;
   if (widget.type === "world-clock" || widget.type === "clock") {
     const zone = widget.type === "world-clock" ? widget.config.zone : undefined;
@@ -242,6 +244,8 @@ export function PersonalView({ widget, now }: WidgetViewProps) {
     <p className="mt-2 break-words font-semibold">{widget.config.title}</p>
     <p className="text-2xl font-semibold tabular-nums">{elapsed ? "Elapsed" : days === 0 ? "Today" : `${days} ${days === 1 ? "day" : "days"} left`}</p>
     <p className="break-words text-sm text-lifeos-text-secondary">{widget.config.date}{widget.config.time ? " · " + widget.config.time : ""} · {widget.config.zone}</p>
+    <p className="text-xs text-lifeos-text-secondary">{widget.config.reviewedAt
+      ? "Date reviewed by you on " + widget.config.reviewedAt : "Manually confirmed date"}</p>
     <SourceLink url={widget.config.url} label="Open source" />
   </>;
 }

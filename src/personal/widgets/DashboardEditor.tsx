@@ -6,8 +6,9 @@ import { useApp } from "../../context/AppContext";
 import { optimizeWallpaper } from "../appearance/wallpaperImage";
 import { photoFormats } from "../appearance/appearancePreferences";
 import {
-  classifyWidgetImport, newWidget, PHOTO_IMAGE_LIMIT, WIDGET_LIMIT, widgetTypes, type WidgetImage, type WidgetInstance, type WidgetType,
+  classifyWidgetImport, newWidget, PHOTO_IMAGE_LIMIT, safeWidgetUrl, WIDGET_LIMIT, widgetTypes, type WidgetImage, type WidgetInstance, type WidgetType,
 } from "./widgetLayout";
+import { cities, feedFromUrl, feeds, validFeedId, type RefreshInterval } from "../connectors/contracts";
 import { widgetRegistry } from "./widgetRegistry";
 
 async function prepareWidgetImage(file: File): Promise<WidgetImage> {
@@ -53,20 +54,71 @@ function Field({ label, value, change, maxLength, type = "text" }: {
 }
 
 function Settings({ widget, update, pending }: { widget: WidgetInstance; update(widget: WidgetInstance): void; pending(value: boolean): void }): ReactNode {
+  if (widget.type === "weather" || widget.type === "news") {
+    const interval = <label className="block text-sm">Refresh preference
+      <select className="lifeos-field mt-1 block w-full" value={widget.config.interval}
+        onChange={event => update({ ...widget, config: { ...widget.config, interval: event.target.value as RefreshInterval } } as WidgetInstance)}>
+        <option value="manual">Manual only</option><option value="hourly">Hourly while dashboard is open</option>
+        <option value="daily">Daily while dashboard is open</option>
+      </select>
+    </label>;
+    if (widget.type === "news") return <>
+      <label className="block text-sm">RSS source
+        <select className="lifeos-field mt-1 block w-full" value={widget.config.feed} onChange={event => {
+          const feed = event.target.value;
+          if (validFeedId(feed)) update({ ...widget, config: { ...widget.config, feed, enabled: feed === widget.config.feed && widget.config.enabled } });
+        }}>
+          {Object.entries(feeds).map(([id, source]) => <option key={id} value={id}>{source.name}</option>)}
+        </select>
+      </label>
+      <Field label="Personal category" maxLength={50} value={widget.config.category}
+        change={category => update({ ...widget, config: { ...widget.config, category } })} />
+      {interval}
+      <p className="text-sm text-lifeos-text-secondary">Enable this source from its widget once your layout is saved.</p>
+    </>;
+    const city = cities.find(item => item[0] === widget.config.city && item[1] === widget.config.latitude && item[2] === widget.config.longitude);
+    const coordinates = (field: "latitude" | "longitude" | "city", value: string) => update({
+      ...widget, config: { ...widget.config, [field]: value, enabled: field === "city" && widget.config.enabled },
+    });
+    return <>
+      <label className="block text-sm">Weather city
+        <select className="lifeos-field mt-1 block w-full" value={city?.[0] ?? ""} onChange={event => {
+          const next = cities.find(item => item[0] === event.target.value);
+          if (next) update({ ...widget, config: { ...widget.config, city: next[0], latitude: next[1], longitude: next[2], enabled: false } });
+        }}>
+          <option value="">Choose a city or enter coordinates below</option>
+          {cities.map(([name]) => <option key={name}>{name}</option>)}
+        </select>
+      </label>
+      <Field label="Location label" maxLength={80} value={widget.config.city} change={value => coordinates("city", value)} />
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Latitude" maxLength={7} value={widget.config.latitude} change={value => coordinates("latitude", value)} />
+        <Field label="Longitude" maxLength={7} value={widget.config.longitude} change={value => coordinates("longitude", value)} />
+      </div>
+      {interval}
+      <p className="text-sm text-lifeos-text-secondary">Enter coordinates to two decimal places. When enabled, only these coordinates go to Open-Meteo. Its free API is for personal, non-commercial use.</p>
+    </>;
+  }
   if (widget.type === "note") return <label className="block text-sm">Note
     <textarea className="lifeos-field mt-1 block w-full" aria-label="Note" rows={4} maxLength={1600} value={widget.config.text}
       onChange={event => update({ ...widget, config: { text: event.target.value } })} />
   </label>;
   if (widget.type === "bookmark") {
-    const set = (field: keyof typeof widget.config, value: string) => update({ ...widget, config: { ...widget.config, [field]: value } });
+    const set = (field: "title" | "url" | "description", value: string) =>
+      update({ ...widget, config: { ...widget.config, [field]: value, ...(field === "url" && { reviewedAt: undefined }) } });
     return <>
       <Field label="Bookmark title" value={widget.config.title} change={value => set("title", value)} maxLength={100} />
       <Field label="Website address" type="url" value={widget.config.url} change={value => set("url", value)} maxLength={2048} />
       <Field label="Description" value={widget.config.description} change={value => set("description", value)} maxLength={320} />
+      <Button variant="secondary" disabled={!safeWidgetUrl(widget.config.url)} onClick={() => update({
+        ...widget, config: { ...widget.config, reviewedAt: new Intl.DateTimeFormat("sv-SE").format(new Date()) },
+      })}>Mark source reviewed</Button>
+      {widget.config.reviewedAt && <p className="text-xs">Reviewed by you on {widget.config.reviewedAt}</p>}
     </>;
   }
   if (widget.type === "countdown") {
-    const set = (field: "title" | "date" | "time" | "zone" | "url", value: string) => update({ ...widget, config: { ...widget.config, [field]: value } });
+    const set = (field: "title" | "date" | "time" | "zone" | "url", value: string) =>
+      update({ ...widget, config: { ...widget.config, [field]: value, reviewedAt: undefined } });
     return <>
       <Field label="Event title" value={widget.config.title} change={value => set("title", value)} maxLength={100} />
       <div className="grid gap-3 sm:grid-cols-2">
@@ -77,6 +129,10 @@ function Settings({ widget, update, pending }: { widget: WidgetInstance; update(
       <Field label="Source website (optional)" type="url" value={widget.config.url} change={value => set("url", value)} maxLength={2048} />
       <PictureChoice image={widget.config.image} pending={pending} change={image => update({ ...widget, config: { ...widget.config, image } })} />
       <p className="text-sm text-lifeos-text-secondary">Check the date and time zone before saving. The countdown uses the date you confirm here.</p>
+      <Button variant="secondary" disabled={!widget.config.date} onClick={() => update({
+        ...widget, config: { ...widget.config, reviewedAt: new Intl.DateTimeFormat("sv-SE").format(new Date()) },
+      })}>Mark date reviewed</Button>
+      {widget.config.reviewedAt && <p className="text-xs">Reviewed by you on {widget.config.reviewedAt}</p>}
     </>;
   }
   if (widget.type === "photo") return <>
@@ -101,6 +157,7 @@ function WidgetLibrary({ close, add, capacity }: { close(): void; add(widget: Wi
   const working = useRef(false);
   const intakeId = useId();
   const suggestion = classifyWidgetImport(text);
+  const feed = feedFromUrl(text);
   const choose = (type: WidgetType) => add(newWidget(type));
 
   async function readFile(file?: File) {
@@ -121,14 +178,17 @@ function WidgetLibrary({ close, add, capacity }: { close(): void; add(widget: Wi
     finally { working.current = false; setBusy(false); }
   }
 
-  function reviewImport() {
-    if (photo) {
+  function reviewImport(type = photo ? "photo" : feed ? "news" : suggestion.type) {
+    if (type === "photo" && photo) {
       const item = newWidget("photo");
       if (item.type === "photo") add({ ...item, config: { ...item.config, image: photo } });
-    } else if (suggestion.type === "countdown") {
+    } else if (type === "news" && feed) {
+      const item = newWidget("news");
+      if (item.type === "news") add({ ...item, config: { ...item.config, feed } });
+    } else if (type === "countdown") {
       const item = newWidget("countdown");
-      if (item.type === "countdown") add({ ...item, config: { ...item.config, date: suggestion.date } });
-    } else if (suggestion.type === "bookmark") {
+      if (item.type === "countdown") add({ ...item, config: { ...item.config, date: suggestion.type === "countdown" ? suggestion.date : "" } });
+    } else if (type === "bookmark" && suggestion.type === "bookmark") {
       const item = newWidget("bookmark");
       if (item.type === "bookmark") add({ ...item, config: { ...item.config, url: suggestion.url } });
     } else {
@@ -161,15 +221,20 @@ function WidgetLibrary({ close, add, capacity }: { close(): void; add(widget: Wi
       {confirmed && <div className="space-y-2 rounded-lg bg-lifeos-surface-secondary p-3">
         {photo ? <img className="max-h-32 max-w-full rounded-lg" src={`data:${photo.mime};base64,${photo.base64}`} alt="Imported image preview" />
           : <p className="max-h-32 overflow-y-auto whitespace-pre-wrap break-words text-sm [overflow-wrap:anywhere]">{text}</p>}
-        <p className="text-sm">Suggested widget: {widgetRegistry[photo ? "photo" : suggestion.type].name}</p>
+        <p className="text-sm">Suggested widget: {widgetRegistry[photo ? "photo" : feed ? "news" : suggestion.type].name}</p>
         <div className="flex flex-wrap gap-2">
-          <Button disabled={busy || !capacity} onClick={reviewImport}>Review widget</Button>
+          <Button disabled={busy || !capacity} onClick={() => reviewImport()}>Review widget</Button>
+          {!photo && <>
+            {suggestion.type !== "countdown" && <Button variant="secondary" disabled={busy || !capacity} onClick={() => reviewImport("countdown")}>Prepare Countdown</Button>}
+            {suggestion.type === "bookmark" && feed && <Button variant="secondary" disabled={busy || !capacity} onClick={() => reviewImport("bookmark")}>Prepare Bookmark</Button>}
+            {suggestion.type !== "note" && <Button variant="secondary" disabled={busy || !capacity} onClick={() => reviewImport("note")}>Prepare Note</Button>}
+          </>}
           {!photo && <Button variant="secondary" disabled={busy || !!saved} onClick={() => void saveCapture()}>Save to Capture inbox</Button>}
         </div>
         {saved && <p role="status" className="text-sm">{saved}</p>}
       </div>}
     </section>
-    {(["Productivity", "Personal"] as const).map(category => <section key={category} className="mt-5 space-y-2">
+    {(["Productivity", "Personal", "Connected"] as const).map(category => <section key={category} className="mt-5 space-y-2">
       <h3 className="text-sm font-bold uppercase tracking-wider text-lifeos-muted">{category}</h3>
       <div className="grid gap-2 sm:grid-cols-2">{widgetTypes.filter(type => widgetRegistry[type].category === category).map(type => {
         const definition = widgetRegistry[type];
@@ -192,6 +257,7 @@ const libraryPreviews: Record<WidgetType, string> = {
   focus: "◷  Session status", atlas: "✦  Suggested next step", progress: "Tasks · Habits · XP", capture: "+  Save an idea",
   countdown: "Days left", note: "A note to yourself", bookmark: "↗  Website", photo: "▧  Image and caption",
   clock: "Device time", "world-clock": "Time in your chosen city",
+  weather: "Temperature · Three-day forecast", news: "Headlines · Dates · Source links",
 };
 
 export default function DashboardEditor({ widgets, update, close, reset, save, busy }: {

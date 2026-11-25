@@ -14,10 +14,10 @@ assert.equal(scope, "/personal/");
 assert.ok(Number.isSafeInteger(schema) && schema > 0);
 assert.match(id, /^[a-f0-9]{64}$/);
 assert.deepEqual((await readdir(dist)).sort(),
-  ["assets", "icon-192.png", "icon-512.png", "icon-maskable.png", "index.html", "manifest.webmanifest", "personal-release.json", "service-worker.js"]);
+  ["assets", "connector-frame.html", "icon-192.png", "icon-512.png", "icon-maskable.png", "index.html", "manifest.webmanifest", "personal-release.json", "service-worker.js"]);
 const assets = (await readdir(join(dist, "assets"))).map(name => "assets/" + name);
 assert.deepEqual(Object.keys(files).sort(), [
-  "icon-192.png", "icon-512.png", "icon-maskable.png", "index.html", "manifest.webmanifest", ...assets,
+  "connector-frame.html", "icon-192.png", "icon-512.png", "icon-maskable.png", "index.html", "manifest.webmanifest", ...assets,
 ].sort());
 const worker = await buffer("service-worker.js");
 const template = worker.toString().slice(worker.indexOf(10) + 1);
@@ -40,7 +40,7 @@ for (const icon of manifest.icons) {
 let cachedBytes = 0;
 const allBuffers = new Map();
 for (const [name, digest] of Object.entries(files)) {
-  assert.match(name, /^(?:assets\/[a-zA-Z0-9_.-]+|index\.html|manifest\.webmanifest|icon-(192|512|maskable)\.png)$/);
+  assert.match(name, /^(?:assets\/[a-zA-Z0-9_.-]+|(?:index|connector-frame)\.html|manifest\.webmanifest|icon-(192|512|maskable)\.png)$/);
   const result = await buffer(name);
   assert.equal(hash(result), digest, name + " matches its release checksum");
   if (!name.endsWith(".png")) assert.equal(containsBundleExposure(result.toString()), false, name + " contains a restricted marker");
@@ -51,6 +51,11 @@ for (const [name, digest] of Object.entries(files)) {
 const html = allBuffers.get("index.html").toString();
 assert.match(html, /connect-src 'none'/);
 assert.match(html, /worker-src 'self'/);
+const frame = allBuffers.get("connector-frame.html").toString();
+const frameScript = frame.match(/<script>([\s\S]*)<\/script>$/)?.[1];
+assert.ok(frameScript);
+assert.ok(frame.includes("script-src 'sha256-" + createHash("sha256").update(frameScript).digest("base64") + "';"));
+assert.ok(frame.includes("connect-src https://api.open-meteo.com/v1/forecast https://www.nasa.gov/news-release/feed/ https://www.nasa.gov/feed/;"));
 const initial = [...html.matchAll(/(?:href|src)="\/personal\/(assets\/[^"]+)"/g)].map(match => match[1]);
 assert.ok(initial.some(name => name.endsWith(".js")));
 assert.ok(initial.some(name => name.endsWith(".css")));

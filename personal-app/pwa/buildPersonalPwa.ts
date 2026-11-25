@@ -27,6 +27,16 @@ export function buildPersonalPwa(): Plugin {
           const source = readAsset("../pwa-assets/" + fileName);
           files[fileName] = sha256(source);
         }
+        const connector = readAsset("connector-frame.js").toString("utf8").replaceAll("\r\n", "\n");
+        if (/<\/script/i.test(connector)) this.error("Invalid connector script");
+        const scriptHash = createHash("sha256").update(connector).digest("base64");
+        const frame = "<!doctype html><meta charset=utf-8><meta name=referrer content=no-referrer>" +
+          '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'sha256-' + scriptHash +
+          '\'; connect-src https://api.open-meteo.com/v1/forecast https://www.nasa.gov/news-release/feed/ https://www.nasa.gov/feed/; ' +
+          "base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'none'\">" +
+          "<title>LifeOS public information connector</title><script>" + connector + "</script>";
+        files["connector-frame.html"] = sha256(frame);
+        this.emitFile({ type: "asset", fileName: "connector-frame.html", source: frame });
         const worker = readAsset("worker.js").toString("utf8");
         const release = { scope, schema: LOCAL_SCHEMA_VERSION, version: PERSONAL_VERSION, files };
         const id = sha256(JSON.stringify(release) + worker);

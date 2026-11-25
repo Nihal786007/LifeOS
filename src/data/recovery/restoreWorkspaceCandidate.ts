@@ -8,7 +8,7 @@ import type { TaskExecutionAuthority } from "../tasks/taskExecutionBoundary";
 import {
   ARCHIVE_DATASETS, canonicalArchiveJSON, exportWorkspaceArchive, parseWorkspaceArchive,
 } from "./workspaceArchive.ts";
-import { DASHBOARD_DATASET, validDashboardRow } from "../../personal/widgets/widgetLayout.ts";
+import { DASHBOARD_DATASET, isConnected, validDashboardRow, withConnection } from "../../personal/widgets/widgetLayout.ts";
 
 type Options = Pick<LocalDatabaseOptions, "factory" | "channelFactory">;
 
@@ -51,7 +51,9 @@ export async function restoreWorkspaceCandidate(text: string, requester: TaskExe
   }
   for (const row of archive.data[DASHBOARD_DATASET] ?? []) {
     check(validDashboardRow(row.value, "local:" + archive.workspaceId));
-    rows.push({ ...row, value: { ...row.value, owner, revision: 1 } });
+    const widgets = row.value.widgets?.map(widget => isConnected(widget)
+      ? withConnection(widget, false) : widget) ?? null;
+    rows.push({ ...row, value: { ...row.value, widgets, owner, revision: 1 } });
   }
 
   const candidate = new LocalWorkspaceDatabase(identity, {

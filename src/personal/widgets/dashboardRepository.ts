@@ -2,7 +2,8 @@ import type { LocalWorkspaceDatabase } from "../../data/local/localWorkspaceData
 import { LocalStorageError } from "../../data/local/localStorageError.ts";
 import { workspaceKey } from "../../workspace/workspaceIdentity.ts";
 import type { TaskExecutionAuthority } from "../../data/tasks/taskExecutionBoundary.ts";
-import { DASHBOARD_DATASET, DASHBOARD_ID, validDashboardRow, validWidgets, type DashboardRow, type WidgetInstance } from "./widgetLayout.ts";
+import { CONNECTOR_CACHE, DASHBOARD_DATASET, DASHBOARD_ID, isConnected, validDashboardRow, validWidgets,
+  widgetSourceKey, type DashboardRow, type WidgetInstance } from "./widgetLayout.ts";
 
 export function dashboardRepository(db: LocalWorkspaceDatabase, scope: TaskExecutionAuthority) {
   const owner = workspaceKey(db.identity);
@@ -30,8 +31,19 @@ export function dashboardRepository(db: LocalWorkspaceDatabase, scope: TaskExecu
       if (snapshot !== null && !validWidgets(snapshot)) throw new LocalStorageError("invalid-record");
       const row = await db.transaction<DashboardRow>("readwrite", tx => tx.get(DASHBOARD_DATASET, DASHBOARD_ID, value => {
         authorize();
-        if (decode(value).revision !== revision || !Number.isSafeInteger(revision + 1)) throw new LocalStorageError("revision-conflict");
+        const previous = decode(value);
+        if (previous.revision !== revision || !Number.isSafeInteger(revision + 1)) throw new LocalStorageError("revision-conflict");
         const next: DashboardRow = { version: 1, owner, revision: revision + 1, widgets: snapshot };
+        for (const old of previous.widgets ?? []) {
+          if (!isConnected(old)) continue;
+          const current = snapshot?.find(widget => widget.id === old.id);
+          if (!current || !isConnected(current) || widgetSourceKey(current) !== widgetSourceKey(old)) tx.remove(CONNECTOR_CACHE, old.id);
+          else if (old.config.enabled !== current.config.enabled || old.hidden !== current.hidden) {
+            tx.get(CONNECTOR_CACHE, old.id, cache => {
+              if (cache && typeof cache === "object") tx.put(CONNECTOR_CACHE, old.id, { ...cache, ticket: null });
+            });
+          }
+        }
         tx.put(DASHBOARD_DATASET, DASHBOARD_ID, next);
         tx.result(next);
       }));

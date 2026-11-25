@@ -9,9 +9,16 @@ import { basename, dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { containsBundleExposure } from "../ci/security-check.mjs";
 import { runNexusPilot } from "./nexus-pilot.mjs";
+import { prepareHorizonFixtures, runHorizonPilot } from "./horizon-pilot.mjs";
 
 const executable = process.argv[2];
 const screenshots = process.argv.slice(3).find(arg => !arg.startsWith("--"));
+const horizonLive = process.argv.includes("--horizon-live");
+const horizonFixtures = process.argv.includes("--horizon");
+const horizon = horizonLive || horizonFixtures;
+if (horizonLive && horizonFixtures) throw Error("Choose live or fixture verification");
+const portArgument = process.argv.find(arg => /^--port=\d{4,5}$/.test(arg));
+const serverPort = portArgument ? Number(portArgument.split("=")[1]) : 5296;
 if (!executable) throw Error("Pass the absolute path of an installed Chromium browser");
 const tempRoot = await realpath(tmpdir());
 const profile = await mkdtemp(join(tempRoot, "lifeos-personal-pilot-"));
@@ -20,7 +27,7 @@ await mkdir(downloads);
 const base = "/personal/";
 const html = await readFile("dist-personal/index.html");
 const assets = new Map([[base, html], [base + "index.html", html]]);
-for (const name of ["manifest.webmanifest", "service-worker.js", "icon-192.png", "icon-512.png", "icon-maskable.png", "personal-release.json"]) {
+for (const name of ["manifest.webmanifest", "connector-frame.html", "service-worker.js", "icon-192.png", "icon-512.png", "icon-maskable.png", "personal-release.json"]) {
   assets.set(base + name, await readFile("dist-personal/" + name));
 }
 for (const name of await readdir("dist-personal/assets")) {
@@ -29,6 +36,7 @@ for (const name of await readdir("dist-personal/assets")) {
   assert.equal(containsBundleExposure(bytes.toString()), false);
   assets.set(base + "assets/" + name, bytes);
 }
+if (horizonFixtures) prepareHorizonFixtures(assets, base);
 const server = createServer((req, res) => {
   if (!assets.has(req.url)) { res.writeHead(404).end(); return; }
   res.setHeader("Content-Type", req.url.endsWith(".js") ? "application/javascript" :
@@ -39,7 +47,7 @@ const server = createServer((req, res) => {
 function startServer() {
   return new Promise((resolve, reject) => {
     server.once("error", reject);
-    server.listen(5296, "127.0.0.1", () => {
+    server.listen(serverPort, "127.0.0.1", () => {
       server.off("error", reject);
       resolve();
     });
@@ -52,11 +60,12 @@ async function stopServer() {
     await closed;
   }
 }
-const origin = "http://127.0.0.1:5296";
+const origin = "http://127.0.0.1:" + serverPort;
 const manifestId = origin + base;
 const chromeArgs = ["--headless", "--remote-debugging-port=0", "--user-data-dir=" + profile,
   "--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--disable-component-update",
-  "--disable-sync", "--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", "about:blank"];
+  "--disable-sync", "--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1" +
+  (horizonLive ? ", EXCLUDE api.open-meteo.com, EXCLUDE www.nasa.gov, EXCLUDE science.nasa.gov" : ""), "about:blank"];
 let spawnError;
 let chrome, browser, page, targetId, endpoint, version, nativeInstalled;
 async function poll(fn) {
@@ -116,12 +125,17 @@ async function connect(url, onEvent = () => undefined) {
 const get = async path => (await fetch(endpoint + path, { signal: AbortSignal.timeout(1000) })).json();
 async function startChrome() {
   spawnError = undefined;
+  const portFile = join(profile, "DevToolsActivePort");
+  await rm(portFile, { force: true });
   chrome = spawn(executable, chromeArgs, { windowsHide: true, stdio: "ignore" });
   chrome.once("error", error => { spawnError = error; });
   version = await poll(async () => {
-    const port = Number((await readFile(join(profile, "DevToolsActivePort"), "utf8")).split(/\r?\n/)[0]);
+    const [port, socketPath] = (await readFile(portFile, "utf8")).split(/\r?\n/);
+    assert.ok(Number(port) > 0 && socketPath?.startsWith("/devtools/browser/"));
     endpoint = "http://127.0.0.1:" + port;
-    return get("/json/version");
+    const runningVersion = await get("/json/version");
+    assert.equal(new URL(runningVersion.webSocketDebuggerUrl).pathname, socketPath);
+    return runningVersion;
   });
   browser = await connect(version.webSocketDebuggerUrl);
   await browser.send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: downloads });
@@ -148,6 +162,7 @@ const outside = [];
 const exceptions = [];
 const contentPolicyViolations = [];
 const cacheResponses = new Set();
+let newWindowRequest;
 async function attach(id) {
   page?.close();
   targetId = id;
@@ -157,6 +172,7 @@ async function attach(id) {
     return row;
   });
   page = await connect(target.webSocketDebuggerUrl, message => {
+    if (message.method === "Page.windowOpen") newWindowRequest = message.params;
     if (message.method === "Network.requestWillBeSent") {
       const url = message.params.request.url;
       if (!url.startsWith(origin + "/") && !url.startsWith("blob:" + origin + "/") &&
@@ -493,6 +509,42 @@ try {
   await see("Capture inbox");
   await poll(async () => assert.equal(await evaluate("Boolean(navigator.serviceWorker.controller)"), true));
   await screenshot("empty-today");
+  if (horizonLive) {
+    await runHorizonPilot({ live: true, click, see, evaluate, poll, fill, selector, inventory, viewport, screenshot,
+      reload: () => page.send("Page.reload"),
+      changeNetwork: offline => page.send("Network.emulateNetworkConditions",
+        { offline, latency: 0, downloadThroughput: offline ? 0 : -1, uploadThroughput: offline ? 0 : -1 }),
+      openArticle: async () => {
+        const source = await evaluate(`(() => {
+          const link = document.querySelector('[data-widget="news"] ul a');
+          link.focus();
+          return link.href;
+        })()`);
+        const existing = new Set((await browser.send("Target.getTargets")).targetInfos.map(target => target.targetId));
+        newWindowRequest = undefined;
+        await key("Enter");
+        const article = await poll(async () => {
+          assert.equal(newWindowRequest?.url, source);
+          assert.equal(newWindowRequest?.userGesture, true);
+          const open = (await browser.send("Target.getTargets")).targetInfos.find(target =>
+            target.type === "page" && !existing.has(target.targetId) &&
+            (target.url === source || target.url.startsWith(new URL(source).origin + "/")));
+          assert.ok(open, "The original article opens in its own tab");
+          return open;
+        });
+        await browser.send("Target.closeTarget", { targetId: article.targetId });
+      },
+    });
+    assert.ok(outside.every(item => ["https:https://api.open-meteo.com", "https:https://www.nasa.gov",
+      "https:https://science.nasa.gov"].includes(item)));
+    assert.deepEqual(exceptions, []);
+    assert.deepEqual(contentPolicyViolations, []);
+    console.log(JSON.stringify({ browser: version.Browser, mainTargetExternalRequests: outside.length, exceptions: exceptions.length }));
+    console.log("PASS live provider verification and no unexpected external destinations");
+  } else {
+    await runOfflinePilot();
+  }
+  async function runOfflinePilot() {
   const appearance = await appearancePilot();
   await click("Planning");
   await click("New Goal");
@@ -933,13 +985,15 @@ try {
   assert.deepEqual(await inventory(original.active), latest);
   const storage = await evaluate("navigator.storage.estimate()");
   console.log("PASS update waited for both clients and the pending save, then reopened offline with unchanged data");
-  if (process.argv.includes("--nexus")) {
+  if (process.argv.includes("--nexus") || horizon) {
+    assert.deepEqual(outside, []);
     const backupDir = join(profile, "nexus-backups");
     await mkdir(backupDir);
     await browser.send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: backupDir });
     await startServer();
     const applyUpdate = async () => {
-      const id = serveVersion("nexus-layout");
+      const label = horizon ? "horizon-layout" : "nexus-layout";
+      const id = serveVersion(label);
       await requestUpdate();
       await poll(async () => assert.equal(await evaluate(updateWaiting), true));
       await stopChrome();
@@ -949,7 +1003,7 @@ try {
       await browser.send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: backupDir });
       await page.send("Page.navigate", { url: manifestId });
       await see("Today overview");
-      assert.equal(await evaluate('document.getElementById("root").dataset.pilotVersion'), "nexus-layout");
+      assert.equal(await evaluate('document.getElementById("root").dataset.pilotVersion'), label);
       assert.ok(await evaluate(`caches.keys().then(keys => keys.some(key => key.endsWith(${JSON.stringify(id)})))`));
       await startServer();
     };
@@ -966,22 +1020,28 @@ try {
       await browser.send("Target.closeTarget", { targetId: other });
       await attach(current);
     };
-    await runNexusPilot({ click, see, evaluate, poll, fill, key, inventory, selector, viewport, screenshot, selectBackup,
+    const pilot = { click, see, evaluate, poll, fill, key, inventory, selector, viewport, screenshot, selectBackup,
       backupDir, applyUpdate, editInSecondWindow, reload: () => page.send("Page.reload"), insertText: text => page.send("Input.insertText", { text }),
       changeNetwork: offline => page.send("Network.emulateNetworkConditions",
         { offline, latency: 0, downloadThroughput: offline ? 0 : -1, uploadThroughput: offline ? 0 : -1 }),
       verifyWallpaper: async () => {
         if (appearance) { await verifyWallpaperLayer(); assert.deepEqual(await savedAppearance(), appearance); }
       },
-    });
+    };
+    if (process.argv.includes("--nexus")) await runNexusPilot(pilot);
+    if (horizon) await runHorizonPilot({ ...pilot, live: false });
   }
   assert.deepEqual(outside, []);
   assert.deepEqual(exceptions, []);
   assert.deepEqual(contentPolicyViolations, []);
   console.log(JSON.stringify({ browser: version.Browser, os: release(), origin: manifestId, nativeInstalled: !!nativeInstalled,
     reloadMs, coldStartMs, resources, usageBytes: storage.usage, wallpaperBytes: appearance?.photoBytes, xp,
-    externalRequests: outside.length, exceptions: exceptions.length }));
+    mainTargetExternalRequests: outside.length, exceptions: exceptions.length }));
   console.log("PASS account-free start, canonical page navigation, persistence on reload, and zero external requests");
+  }
+} catch (error) {
+  console.error(error);
+  throw error;
 } finally {
   try {
     if (nativeInstalled && page) await installedAppCommand("uninstall", { manifestId });
@@ -993,5 +1053,5 @@ try {
   assert.equal(resolvedProfile, profile);
   assert.equal(dirname(resolvedProfile), tempRoot);
   assert.match(basename(resolvedProfile), /^lifeos-personal-pilot-[a-z0-9]+$/i);
-  await rm(resolvedProfile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  await rm(resolvedProfile, { recursive: true, force: true, maxRetries: 15, retryDelay: 250 });
 }

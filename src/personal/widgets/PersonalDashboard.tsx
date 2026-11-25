@@ -4,7 +4,7 @@ import { useWorkspace } from "../../workspace/workspaceContext";
 import type { AtlasAIOrchestrator } from "../../atlas/orchestration/AtlasAIOrchestrator";
 import type { PersonalWorkspace } from "../personalRegistry";
 import { dashboardRepository } from "./dashboardRepository";
-import { newWidget, validWidgets, type DashboardRow, type WidgetInstance, type WidgetType } from "./widgetLayout";
+import { isConnected, newWidget, validWidgets, withConnection, type DashboardRow, type WidgetInstance, type WidgetType } from "./widgetLayout";
 import type { WidgetNavigation } from "./widgetRegistry";
 
 const Editor = lazy(() => import("./DashboardEditor"));
@@ -15,7 +15,7 @@ const loading = <p role="status" className="text-sm text-lifeos-text-secondary">
 
 export default function PersonalDashboard({ overview, workspace, orchestrator, navigation }: {
   overview: ReactNode; workspace: PersonalWorkspace; orchestrator: AtlasAIOrchestrator;
-  navigation: Omit<WidgetNavigation, "openInbox">;
+  navigation: Omit<WidgetNavigation, "openInbox" | "setConnection">;
 }) {
   const scope = useWorkspace();
   const repo = useMemo(() => dashboardRepository(workspace.database, scope), [workspace, scope]);
@@ -92,6 +92,13 @@ export default function PersonalDashboard({ overview, workspace, orchestrator, n
 
   const view = saved?.widgets && !showOverview && !readError;
   const showInbox = () => { inbox.current = true; setShowOverview(true); };
+  async function setConnection(id: string, enabled: boolean) {
+    if (!saved?.widgets) throw Error("No saved widget layout");
+    const widgets = saved.widgets.map(widget => widget.id === id && isConnected(widget)
+      ? withConnection(widget, enabled) : widget);
+    const row = await repo.save(saved.revision, widgets);
+    if (scope.isCurrent()) setSaved(previous => !previous || row.revision >= previous.revision ? row : previous);
+  }
   return <>
     {draft && <header className="lifeos-page-header mb-4">
       <h1 className="lifeos-page-title" tabIndex={-1} ref={heading}>Edit dashboard</h1>
@@ -110,7 +117,8 @@ export default function PersonalDashboard({ overview, workspace, orchestrator, n
       {draft ? <Editor widgets={draft.widgets} update={widgets => setDraft({ ...draft, widgets, reset: false })} close={close}
         reset={() => { setMessage(""); setDraft({ ...draft, widgets: defaultWidgets(), reset: true }); }}
         save={() => void save()} busy={busy} />
-        : view ? <Widgets widgets={saved.widgets!} workspace={workspace} orchestrator={orchestrator} navigation={{ ...navigation, openInbox: showInbox }} />
+        : view ? <Widgets widgets={saved.widgets!} workspace={workspace} orchestrator={orchestrator}
+          navigation={{ ...navigation, openInbox: showInbox, setConnection }} />
           : overview}
     </Suspense>
   </>;

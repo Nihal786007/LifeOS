@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import Button from "../../components/ui/Button";
 import Card from "../../components/ui/Card";
 import type { AtlasAIOrchestrator } from "../../atlas/orchestration/AtlasAIOrchestrator";
@@ -37,8 +37,10 @@ export default function DashboardWidgets({ widgets, workspace, orchestrator, nav
             <h2 className="text-lg font-bold" id={`widget-${widget.id}`}>{entry.name}</h2>
             {entry.destination && <Button variant="ghost" onClick={() => navigation.navigate(entry.destination!)}>Open {entry.name}</Button>}
           </div>
-          <View widget={widget} state={state} now={now} daily={daily} workspace={workspace}
-            recommendation={recommendation} navigation={navigation} />
+          <Suspense fallback={<p role="status" className="text-sm text-lifeos-text-secondary">Opening widget…</p>}>
+            <View widget={widget} state={state} now={now} daily={daily} workspace={workspace}
+              recommendation={recommendation} navigation={navigation} />
+          </Suspense>
         </Card>
       </section>;
     })}

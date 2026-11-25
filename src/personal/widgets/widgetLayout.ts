@@ -1,4 +1,5 @@
 import { wallpaperDimensions } from "../appearance/wallpaperImage.ts";
+import { connectorKey, validFeed, validWeather, type ConnectorRequest, type FeedConfig, type WeatherConfig } from "../connectors/contracts.ts";
 
 export const DASHBOARD_DATASET = "dashboard-layout";
 export const DASHBOARD_ID = "current";
@@ -8,22 +9,38 @@ export const WIDGET_IMAGE_BUDGET = 2 * 1024 * 1024;
 
 const brief = ["habits", "tasks", "goals", "focus", "atlas", "progress", "capture"] as const;
 type NativeWidget = typeof brief[number];
-export const widgetTypes = [...brief, "countdown", "note", "bookmark", "photo", "clock", "world-clock"] as const;
+export const widgetTypes = [...brief, "countdown", "note", "bookmark", "photo", "clock", "world-clock", "weather", "news"] as const;
 export type WidgetType = typeof widgetTypes[number];
 export type WidgetSize = "compact" | "wide";
 export type WidgetImage = { mime: "image/jpeg" | "image/png" | "image/webp"; base64: string };
 type Configs = Record<NativeWidget | "clock", Record<string, never>> & {
-  countdown: { title: string; date: string; time: string; zone: string; url: string; image?: WidgetImage };
+  countdown: { title: string; date: string; time: string; zone: string; url: string; image?: WidgetImage; reviewedAt?: string };
   note: { text: string };
-  bookmark: { title: string; url: string; description: string };
+  bookmark: { title: string; url: string; description: string; reviewedAt?: string };
   photo: { caption: string; image?: WidgetImage };
   "world-clock": { label: string; zone: string };
+  weather: WeatherConfig;
+  news: FeedConfig;
 };
 type Widget<T extends WidgetType> = {
   id: string; type: T; version: 1; size: WidgetSize; hidden: boolean; config: Configs[T];
 };
 export type WidgetInstance = { [T in WidgetType]: Widget<T> }[WidgetType];
 export type DashboardRow = { version: 1; owner: string; revision: number; widgets: WidgetInstance[] | null };
+export type ConnectedWidget = Extract<WidgetInstance, { type: "weather" | "news" }>;
+export const CONNECTOR_CACHE = "connector-cache";
+export function isConnected(widget: WidgetInstance): widget is ConnectedWidget {
+  return widget.type === "weather" || widget.type === "news";
+}
+export function withConnection(widget: ConnectedWidget, enabled: boolean): ConnectedWidget {
+  return widget.type === "weather" ? { ...widget, config: { ...widget.config, enabled } }
+    : { ...widget, config: { ...widget.config, enabled } };
+}
+export function connectorRequest(widget: ConnectedWidget): ConnectorRequest {
+  return widget.type === "weather" ? { type: "weather", latitude: Number(widget.config.latitude), longitude: Number(widget.config.longitude) }
+    : { type: "news", feed: widget.config.feed };
+}
+export function widgetSourceKey(widget: ConnectedWidget) { return connectorKey(connectorRequest(widget)); }
 
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const object = (value: unknown): value is Record<string, unknown> =>
@@ -67,12 +84,15 @@ function validImage(value: unknown): value is WidgetImage {
 
 function validConfig(type: WidgetType, config: unknown) {
   if (!object(config)) return false;
+  if (type === "weather") return validWeather(config);
+  if (type === "news") return validFeed(config);
+  const review = config.reviewedAt === undefined || validWidgetDate(config.reviewedAt);
   if (type === "note") return fields(config, ["text"]) && short(config.text, 1600) && !!config.text.trim();
-  if (type === "bookmark") return fields(config, ["title", "url", "description"]) && short(config.title, 100) &&
+  if (type === "bookmark") return review && fields(config, ["title", "url", "description", "reviewedAt"]) && short(config.title, 100) &&
     !!config.title.trim() && !!safeWidgetUrl(config.url) && short(config.description, 320);
   if (type === "photo") return fields(config, ["caption", "image"]) && short(config.caption, 120) && validImage(config.image);
   if (type === "world-clock") return fields(config, ["label", "zone"]) && short(config.label, 80) && validWidgetZone(config.zone);
-  if (type === "countdown") return fields(config, ["title", "date", "time", "zone", "url", "image"]) &&
+  if (type === "countdown") return review && fields(config, ["title", "date", "time", "zone", "url", "image", "reviewedAt"]) &&
     short(config.title, 100) && !!config.title.trim() && validWidgetDate(config.date) &&
     typeof config.time === "string" && (config.time === "" || /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(config.time)) &&
     validWidgetZone(config.zone) && (config.url === "" || !!safeWidgetUrl(config.url)) &&
@@ -109,6 +129,8 @@ export function newWidget(type: WidgetType): WidgetInstance {
     countdown: { title: "", date: "", time: "", zone, url: "" }, note: { text: "" },
     bookmark: { title: "", url: "", description: "" }, photo: { caption: "" },
     "world-clock": { label: "", zone },
+    weather: { city: "", latitude: "", longitude: "", enabled: false, interval: "manual" },
+    news: { feed: "nasa-news", category: "", enabled: false, interval: "manual" },
   };
   const config = type in configurations ? configurations[type as keyof typeof configurations] : {};
   return { id: crypto.randomUUID(), type, version: 1, size: "compact", hidden: false, config } as WidgetInstance;

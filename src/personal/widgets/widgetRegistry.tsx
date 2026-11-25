@@ -1,4 +1,4 @@
-import type { ComponentType } from "react";
+import { lazy, type ComponentType } from "react";
 import { AtlasView, CaptureView, FocusView, GoalsView, HabitsView, PersonalView, ProgressView, TasksView, type WidgetViewProps } from "./WidgetViews";
 import type { WidgetSize, WidgetType } from "./widgetLayout";
 
@@ -7,7 +7,7 @@ export type { WidgetNavigation } from "./WidgetViews";
 interface Definition {
   name: string;
   description: string;
-  category: "Productivity" | "Personal";
+  category: "Productivity" | "Personal" | "Connected";
   sizes: readonly WidgetSize[];
   configVersion: 1;
   fields: readonly string[];
@@ -20,6 +20,9 @@ interface Definition {
 const sizes = ["compact", "wide"] as const;
 const native = { category: "Productivity", sizes, configVersion: 1, fields: [] } as const;
 const personal = { category: "Personal", sizes, configVersion: 1, render: PersonalView, dependencies: [] } as const;
+const connected = { category: "Connected", sizes, configVersion: 1,
+  render: lazy(() => import("../connectors/ConnectedWidgetView")), dependencies: ["public-information"],
+  actions: ["enable", "disconnect", "refresh", "clear-cache"] } as const;
 
 export const widgetRegistry: Record<WidgetType, Definition> = {
   habits: { ...native, name: "Habits", description: "Check today’s scheduled habits.", render: HabitsView, destination: "habits", dependencies: ["habits"], actions: ["complete", "reopen"] },
@@ -35,4 +38,6 @@ export const widgetRegistry: Record<WidgetType, Definition> = {
   photo: { ...personal, name: "Photo", description: "Display a photo stored in this workspace.", fields: ["Image", "Caption"], actions: [] },
   clock: { ...personal, name: "Clock", description: "Show the time on this device.", fields: [], actions: [] },
   "world-clock": { ...personal, name: "World Clock", description: "See the local time in another time zone.", fields: ["Label", "Time zone"], actions: [] },
+  weather: { ...connected, name: "Weather", description: "Current conditions and a three-day forecast for a city you choose.", fields: ["Location", "Refresh"] },
+  news: { ...connected, name: "RSS News", description: "Read headlines from one reviewed public NASA feed.", fields: ["Feed", "Category", "Refresh"] },
 };
