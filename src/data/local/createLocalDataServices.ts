@@ -29,7 +29,7 @@ export function createLocalDataServices(identity: WorkspaceIdentity, options: Lo
     taskRepository.scope.acknowledgeRevisionConflict(); planningRepository.scope.acknowledgeRevisionConflict(); executionHistoryRepository.scope.acknowledgeRevisionConflict();
   } });
   return {
-    services, database, focus: new LocalFocusSession(database),
+    services, database, focus: new LocalFocusSession(database), taskRepository,
     initialize: async () => { await Promise.all(Object.values(services).map(port => port.initialize())); },
     /** Barrier for queued local writes only, never cloud sync or a multi-domain transaction. */
     settle: async () => { await taskRepository.waitForPersistence(); await Promise.all(ports.map(port => port.scope.flush())); },

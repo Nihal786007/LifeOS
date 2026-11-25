@@ -196,7 +196,7 @@ export function FocusView({ workspace, state, navigation }: WidgetViewProps) {
 export function AtlasView({ recommendation }: WidgetViewProps) {
   return <div className="space-y-2">
     <p className="break-words font-semibold">{recommendation ?? "Add a task or goal for a more useful ATLAS brief."}</p>
-    <p className="text-sm text-lifeos-text-secondary">Open ATLAS to check your priorities against today’s available time.</p>
+    <p className="text-sm text-lifeos-text-secondary">Open ATLAS to review available time, upcoming days, and task adjustments.</p>
   </div>;
 }
 

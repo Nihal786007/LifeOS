@@ -21,6 +21,7 @@ export interface PrimeActivity {
   readonly monthlyId?: number;
   readonly weeklyId?: number;
   readonly deadline?: string;
+  readonly priorityDeadline?: string;
   readonly deadlineUnknown?: boolean;
   readonly priority?: TaskPriority;
   readonly rank: number;

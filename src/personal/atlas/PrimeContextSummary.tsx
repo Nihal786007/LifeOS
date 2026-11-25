@@ -20,7 +20,7 @@ export default function PrimeContextSummary({ workspace, page, onOpen }: {
     const clock = primeClock(new Date(state.capturedAt));
     const report = new AtlasIntelligenceCoordinator().createReport(state);
     const snapshot = buildLifeSnapshot(state, report, null, row.inputs, clock, focus);
-    const plan = scheduleDay(snapshot);
+    const plan = scheduleDay(snapshot, row.inputs.orderPreference?.enabled ? "shorter-first" : "recommended");
     return { plan, goals: page === "planning" ? assessGoals(snapshot, plan) : [] };
   }, [row, state, focus, page]);
   if (problem || !summary) return <p role={problem ? "alert" : "status"}>

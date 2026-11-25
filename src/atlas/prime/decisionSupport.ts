@@ -1,6 +1,6 @@
 import type { LifeSnapshot, PrimeActivity, PrimeGoal } from "./lifeSnapshot";
 import { isInteger, primeDate, validCommitment, type Commitment } from "./planningInputs.ts";
-import { scheduleDay, type PrimeSchedule } from "./scheduler.ts";
+import { scheduleDay, type PrimeSchedule, type ScheduleMode } from "./scheduler.ts";
 
 export type GoalStatus = "fits" | "capacity-constrained" | "deadline-at-risk" | "blocked" | "insufficient";
 export interface GoalAssessment {
@@ -75,7 +75,7 @@ export type PrimeScenario =
   | { readonly kind: "estimate"; readonly task: TaskKey; readonly minutes: number }
   | { readonly kind: "commitment"; readonly commitment: Commitment };
 
-export function compareScenario(snapshot: LifeSnapshot, baseline: PrimeSchedule, scenario: PrimeScenario) {
+export function compareScenario(snapshot: LifeSnapshot, baseline: PrimeSchedule, scenario: PrimeScenario, mode: ScheduleMode = "recommended") {
   let day = snapshot.userConfirmed;
   let activities = snapshot.derived.activities;
   const error = (message: string) => ({ kind: "invalid", message } as const);
@@ -116,7 +116,7 @@ export function compareScenario(snapshot: LifeSnapshot, baseline: PrimeSchedule,
     activities = activities.map(activity => activity.key === item.key ? adjusted : activity);
   }
   const changed = { ...snapshot, userConfirmed: day, derived: { ...snapshot.derived, activities } };
-  const schedule = scheduleDay(changed, scenario.kind === "priority" ? "declared-priority" : "recommended");
+  const schedule = scheduleDay(changed, scenario.kind === "priority" ? "declared-priority" : mode);
   const before = new Set(baseline.scheduled.map(entry => entry.item.key));
   const after = new Set(schedule.scheduled.map(entry => entry.item.key));
   const deferred = baseline.scheduled.filter(entry => !after.has(entry.item.key)).map(entry => entry.item);

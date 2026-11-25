@@ -11,13 +11,15 @@ import { containsBundleExposure } from "../ci/security-check.mjs";
 import { runNexusPilot } from "./nexus-pilot.mjs";
 import { prepareHorizonFixtures, runHorizonPilot } from "./horizon-pilot.mjs";
 import { runPrimePilot } from "./prime-pilot.mjs";
+import { runEvolutionPilot } from "./evolution-pilot.mjs";
 
 const executable = process.argv[2];
 const screenshots = process.argv.slice(3).find(arg => !arg.startsWith("--"));
 const horizonLive = process.argv.includes("--horizon-live");
 const horizonFixtures = process.argv.includes("--horizon");
 const horizon = horizonLive || horizonFixtures;
-const prime = process.argv.includes("--prime");
+const evolution = process.argv.includes("--evolution");
+const prime = evolution || process.argv.includes("--prime");
 const offset = ((6 - new Date().getUTCHours() + 36) % 24) - 12;
 const primeZone = !offset ? "UTC" : "Etc/GMT" + (offset > 0 ? "-" : "+") + Math.abs(offset);
 const startupSamples = Number(process.argv.find(arg => /^--startup=[1-9]\d?$/.test(arg))?.split("=")[1] ?? 0);
@@ -559,7 +561,7 @@ try {
           const resources = performance.getEntriesByType("resource");
           return { ms: Math.round(audit.ready), longTasks: audit.longTasks, frames: audit.frames,
             eagerConnectors: resources.filter(entry => /ConnectedWidgetView|connector-frame|transport-/.test(entry.name)).length,
-            eagerPrime: resources.filter(entry => /PersonalMorningBrief|PrimeContextSummary|usePrimeDate-/.test(entry.name)).length,
+            eagerPrime: resources.filter(entry => /PersonalMorningBrief|PrimeContextSummary|usePrimeDate-|RollingPlanning/.test(entry.name)).length,
             scripts: resources.filter(entry => new URL(entry.name).pathname.endsWith(".js")).length,
             indexedDbOpens: audit.indexedDbOpens, lastIndexedDbOpenMs: audit.lastIndexedDbOpen,
             navigationResponseMs: Math.round(performance.getEntriesByType("navigation")[0]?.responseEnd ?? 0) };
@@ -702,6 +704,9 @@ try {
   await click("Refresh brief");
   console.log("PASS synthetic habit and deterministic ATLAS brief");
   if (prime) await runPrimePilot({ click, see, fill, evaluate, key, poll, viewport, screenshot, inventory, selector });
+  if (evolution) await runEvolutionPilot({ click, see, fill, evaluate, poll, viewport, screenshot, inventory, selector,
+    changeNetwork: offline => page.send("Network.emulateNetworkConditions",
+      { offline, latency: 0, downloadThroughput: offline ? 0 : -1, uploadThroughput: offline ? 0 : -1 }) });
   await page.send("Network.emulateNetworkConditions", { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
   assert.equal(await evaluate("navigator.onLine"), false);
   await click("Focus");
@@ -932,6 +937,14 @@ try {
     await see("50 min reserved");
     assert.ok([...cacheResponses].some(path => path.includes("/PersonalMorningBrief-")));
     console.log("PASS Prime cold startup and planning input hydration with the local server stopped");
+    if (evolution) {
+      await evaluate(`[...document.querySelectorAll("summary")].find(entry =>
+        entry.textContent === "Rolling plan and preferences").click()`);
+      await see("Seven-day plan");
+      await see("Shorter-work preference is saved and turned off.");
+      assert.ok([...cacheResponses].some(path => path.includes("/RollingPlanning-")));
+      console.log("PASS Evolution reads rolling capacity and preference with the local server stopped");
+    }
   }
   await click("Reviews");
   await see("Reviews");

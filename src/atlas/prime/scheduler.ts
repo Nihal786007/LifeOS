@@ -82,7 +82,7 @@ function graph(activities: readonly PrimeActivity[], completed: ReadonlySet<numb
       if (!remaining) ready.push(items.get(child)!);
     }
   }
-  const urgent = new Map(activities.map(item => [item.key, deadlineOrLast(item)]));
+  const urgent = new Map(activities.map(item => [item.key, item.priorityDeadline ?? deadlineOrLast(item)]));
   for (const item of topological.reverse()) {
     for (const dep of dependencies.get(item.key) ?? []) {
       if (items.has(dep) && urgent.get(item.key)! < urgent.get(dep)!) urgent.set(dep, urgent.get(item.key)!);
@@ -154,7 +154,7 @@ export function scheduleDay(snapshot: LifeSnapshot, mode: ScheduleMode = "recomm
   const candidates = ranked.filter(item => !represented.has(item.key));
   const { dependencies, cycles, urgent } = graph(candidates, new Set(snapshot.verified.completedTasks));
   const priorityBand = { high: 0, medium: 1, low: 2 };
-  const today = (item: PrimeActivity) => urgent.get(item.key)! <= clock.date;
+  const today = (item: PrimeActivity) => item.priorityDeadline !== undefined || urgent.get(item.key)! <= clock.date;
   const ordered = [...candidates].sort((a, b) =>
     Number(today(b)) - Number(today(a)) ||
     (today(a) ? compareText(urgent.get(a.key)!, urgent.get(b.key)!) : 0) ||

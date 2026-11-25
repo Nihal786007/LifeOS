@@ -2,7 +2,7 @@ import { AtlasPermissionEngine } from "./permissionEngine.ts";
 import { createAtlasProposalFingerprint } from "./proposal.ts";
 import { getConnectorCapabilityDefinition, getConnectorCapabilityForAction } from "../connectors/registry.ts";
 import { createAtlasAttempt, notStartedResult } from "./actionOutcome.ts";
-import { readTaskCreationReceipt } from "./mutationReceipt.ts";
+import { readTaskCreationReceipt, readTaskPriorityReceipt } from "./mutationReceipt.ts";
 import type { AtlasActionOutcome, AtlasNotStartedCategory, AtlasSuccessAudit } from "./actionOutcome.ts";
 import type {
   AtlasActionApproval,
@@ -146,13 +146,17 @@ export class AtlasActionExecutor {
     }
     let entityId: number | undefined;
     let executionRecordIds: number[] = [];
-    let confirmation: "adapter-acknowledged" | "canonical-accepted" = "adapter-acknowledged";
+    let confirmation: "adapter-acknowledged" | "canonical-accepted" | "local-persisted" = "adapter-acknowledged";
     try {
       if (typeof mutation !== "object" || mutation === null) return unknown("malformed-adapter-result");
       const value = mutation as Record<string, unknown>;
       if ("receipt" in value) {
         if (Object.keys(value).length !== 1 || !Object.hasOwn(value, "receipt")) return unknown("malformed-adapter-result");
-        const receipt = readTaskCreationReceipt(value.receipt, attempt);
+        const payload = proposal.payload as AtlasTaskUpdatePayload;
+        const priorityOnly = proposal.type === "task.update" && Object.keys(payload).length === 2 &&
+          ["low", "medium", "high"].includes(payload.priority ?? "");
+        const receipt = priorityOnly ? readTaskPriorityReceipt(value.receipt, attempt, payload.taskId)
+          : readTaskCreationReceipt(value.receipt, attempt);
         if (!receipt) return unknown("malformed-adapter-result");
         if (receipt.status === "rejected") return {
           status: "rejected", actionId: proposal.id, reason: "The canonical task mutation was not accepted.",

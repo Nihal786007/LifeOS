@@ -24,8 +24,8 @@ function WindowFields({ value, label, onChange }: { value: WindowDraft; label: s
   </div>;
 }
 
-function CapacityForm({ initial, snapshot, busy, save, close }: {
-  initial: PlanningInputRow; snapshot: LifeSnapshot; busy: boolean; save: Save; close(): void;
+export function CapacityForm({ initial, snapshot, busy, save, close, future = false }: {
+  initial: PlanningInputRow; snapshot: LifeSnapshot; busy: boolean; save: Save; close(): void; future?: boolean;
 }) {
   const { clock } = snapshot;
   const saved = initial.inputs.day;
@@ -52,11 +52,11 @@ function CapacityForm({ initial, snapshot, busy, save, close }: {
     if (await save(initial.revision, { ...initial.inputs, day, bufferMinutes: Number(buffer), breakMinutes: Number(breaks) })) close();
   }
   return <form className="space-y-4" onSubmit={event => { event.preventDefault(); void submit(); }}>
-    <label className="block font-semibold">Available minutes today
+    <label className="block font-semibold">{future ? "Available minutes for this day" : "Available minutes today"}
       <input className={field} type="number" min="0" max="1440" step="1" value={available}
         onChange={event => setAvailable(event.target.value)} placeholder="For example, 180" />
     </label>
-    <p className="text-sm text-lifeos-text-secondary">Enter your remaining time before subtracting the commitments below. Leave this blank to use just your time windows.</p>
+    <p className="text-sm text-lifeos-text-secondary">Enter the time available before subtracting commitments. Leave this blank to use time windows alone.</p>
     <details className="rounded-xl p-3 lifeos-surface-panel">
       <summary className="cursor-pointer font-semibold">Time windows, commitments and breaks</summary>
       <p className="mt-2 text-sm text-lifeos-text-secondary">Use 24-hour times in {clock.zone}. A commitment can protect an appointment, an activity, or an event you confirmed yourself.</p>
@@ -97,7 +97,7 @@ function CapacityForm({ initial, snapshot, busy, save, close }: {
         onClick={() => setCommitments([...commitments, { start: "", end: "", label: "", kind: "fixed", activity: null }])}>Add commitment</Button>
     </details>
     {error && <p role="alert" className="text-lifeos-danger">{error}</p>}
-    <div className="flex flex-wrap gap-2"><Button type="submit" disabled={busy}>Save day plan inputs</Button>
+    <div className="flex flex-wrap gap-2"><Button type="submit" disabled={busy}>{future ? "Save confirmed day" : "Save day plan inputs"}</Button>
       <Button type="button" variant="ghost" onClick={close}>Cancel</Button></div>
   </form>;
 }

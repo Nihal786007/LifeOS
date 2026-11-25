@@ -167,7 +167,7 @@ export type AtlasTrustedMutationResult = {
   executionRecordIds?: readonly number[];
   reason?: string;
 } | { outcome: "unknown"; executed?: never }
-  | { receipt: import("./mutationReceiptTypes.ts").AtlasTaskCreationReceipt; executed?: never };
+  | { receipt: import("./mutationReceiptTypes.ts").AtlasTaskCreationReceipt | import("./mutationReceiptTypes.ts").AtlasTaskPriorityReceipt; executed?: never };
 
 export interface AtlasActionAdapter {
   execute(proposal: AtlasActionProposal, attempt?: Readonly<import("./actionOutcomeTypes.ts").AtlasAttemptIdentity>): Promise<AtlasTrustedMutationResult>;

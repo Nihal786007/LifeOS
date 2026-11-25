@@ -1,4 +1,4 @@
-import type { Task, LifeGoal, MonthlyTarget, WeeklyTarget, UserProfile } from "../../shared/types";
+import type { Task, TaskPriority, LifeGoal, MonthlyTarget, WeeklyTarget, UserProfile } from "../../shared/types";
 import type { HabitDefinition, HabitCompletion, HabitState } from "../../shared/habits";
 import type { ExecutionRecord } from "../../shared/execution";
 import type { AtlasMemoryItem } from "../../atlas/memory/types";
@@ -59,6 +59,43 @@ export class IndexedDBTaskRepository implements AsyncTaskRepository {
       this.revision.writeIn(tx, authority, next => { this.rows.replaceIn(tx, snapshot); tx.result(next); });
     })));
     this.revision.rememberUnchanged(rows, snapshot, committed);
+  }
+  /** Compare-and-set one canonical priority using the revision actually previewed. */
+  async updatePriority(command: { taskId: number; before: TaskPriority; after: TaskPriority; expected: SnapshotAuthority },
+    authority: TaskExecutionAuthority): Promise<boolean> {
+    const input = copy(command);
+    const authorize = () => {
+      if (authority.key !== workspaceKey(this.db.identity) || input.expected.owner !== authority.key) {
+        throw new LocalStorageError("authority-mismatch");
+      }
+      authority.assertCurrent();
+    };
+    authorize();
+    check(validId(input.taskId) && input.taskId > 0 && input.before !== input.after &&
+      [input.before, input.after].every(value => value === "low" || value === "medium" || value === "high"));
+    await this.execution?.settle();
+    const phase = this.execution?.getStatus().phase;
+    if (phase === "failed" || phase === "unknown") throw new LocalStorageError("transaction-failed");
+    try {
+      return await this.scope.run(() => this.db.transaction<boolean>("readwrite", tx => this.rows.readIn(tx, rows => {
+        authorize();
+        const row = rows.find(item => item.record.id === input.taskId);
+        if (!row || row.record.completed || row.record.priority !== input.before) { tx.result(false); return; }
+        this.revision.writeIn(tx, input.expected, () => {
+          authorize();
+          const task = { ...row.record, priority: input.after };
+          check(taskValid(task));
+          this.rows.putIn(tx, row.key, task, row.order);
+          tx.result(true);
+        });
+      })));
+    } catch (error) {
+      if (error instanceof LocalStorageError && (error.code === "revision-conflict" || error.code === "authority-mismatch")) {
+        this.scope.acknowledgeRevisionConflict();
+        return false;
+      }
+      throw error;
+    }
   }
   subscribe(listener: (event: TaskRepositoryEvent) => void) { return this.scope.watch(() => this.read(), value => listener({ type: "tasks", tasks: this.revision.remember(value) }), error => listener({ type: "error", error })); }
   dispose() { this.scope.dispose(); }

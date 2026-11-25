@@ -3,7 +3,7 @@ import Button from "../../components/ui/Button";
 import Card from "../../components/ui/Card";
 import { compareScenario, type GoalAssessment, type GoalStatus, type PrimeScenario } from "../../atlas/prime/decisionSupport";
 import type { LifeSnapshot } from "../../atlas/prime/lifeSnapshot";
-import type { PrimeSchedule, UnscheduledReason } from "../../atlas/prime/scheduler";
+import type { PrimeSchedule, ScheduleMode, UnscheduledReason } from "../../atlas/prime/scheduler";
 import { clockLabel, parseClock } from "../../atlas/prime/lifeSnapshot";
 
 const reasons: Record<UnscheduledReason, string> = {
@@ -82,7 +82,7 @@ const field = "lifeos-field mt-1 block w-full min-w-0";
 const onlyAmount = new Set<ScenarioType>(["capacity", "urgent", "estimate"]);
 const usesTask = new Set<ScenarioType>(["priority", "deadline", "delay", "estimate"]);
 
-export function ScenarioComparison({ snapshot, baseline }: { snapshot: LifeSnapshot; baseline: PrimeSchedule }) {
+export function ScenarioComparison({ snapshot, baseline, mode }: { snapshot: LifeSnapshot; baseline: PrimeSchedule; mode?: ScheduleMode }) {
   const [kind, setKind] = useState<ScenarioType>("capacity");
   const [task, setTask] = useState<`task:${number}`>("task:0");
   const [amount, setAmount] = useState("");
@@ -92,8 +92,8 @@ export function ScenarioComparison({ snapshot, baseline }: { snapshot: LifeSnaps
   const [end, setEnd] = useState("");
   const [priority, setPriority] = useState<"high" | "medium" | "low">("high");
   const [scenario, setScenario] = useState<PrimeScenario>();
-  const comparison = useMemo(() => scenario ? compareScenario(snapshot, baseline, scenario) : undefined,
-    [snapshot, baseline, scenario]);
+  const comparison = useMemo(() => scenario ? compareScenario(snapshot, baseline, scenario, mode) : undefined,
+    [snapshot, baseline, scenario, mode]);
   function compare() {
     const minutes = amount.trim() ? Number(amount) : NaN;
     if (kind === "capacity") setScenario({ kind, minutes });

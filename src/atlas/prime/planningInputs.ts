@@ -33,6 +33,8 @@ export interface PlanningInputs {
   readonly effort: readonly Effort[];
   readonly breakMinutes: number;
   readonly bufferMinutes: number;
+  readonly futureDays?: readonly CapacityDay[];
+  readonly orderPreference?: { readonly enabled: boolean; readonly order: "shorter-first" };
 }
 export interface PlanningInputRow {
   readonly version: 1;
@@ -93,10 +95,17 @@ export function validCapacityDay(value: unknown): value is CapacityDay {
       value.commitments.filter(item => item.activity !== null).length;
 }
 export function validPlanningInputs(value: unknown): value is PlanningInputs {
-  return exactKeys(value, ["day", "effort", "breakMinutes", "bufferMinutes"]) &&
+  if (!recordObject(value)) return false;
+  return exactKeys(value, ["day", "effort", "breakMinutes", "bufferMinutes",
+    ...(Object.hasOwn(value, "futureDays") ? ["futureDays"] : []),
+    ...(Object.hasOwn(value, "orderPreference") ? ["orderPreference"] : [])]) &&
     (value.day === null || validCapacityDay(value.day)) && listOf(value.effort, MAX_EFFORTS, validEffort) &&
     new Set(value.effort.map(item => item.activity)).size === value.effort.length &&
-    isInteger(value.breakMinutes, 0, 120) && isInteger(value.bufferMinutes, 0, 1440);
+    isInteger(value.breakMinutes, 0, 120) && isInteger(value.bufferMinutes, 0, 1440) &&
+    (!Object.hasOwn(value, "futureDays") || (listOf(value.futureDays, 6, validCapacityDay) &&
+      new Set(value.futureDays.map(item => item.date)).size === value.futureDays.length)) &&
+    (!Object.hasOwn(value, "orderPreference") || (exactKeys(value.orderPreference, ["enabled", "order"]) &&
+      typeof value.orderPreference.enabled === "boolean" && value.orderPreference.order === "shorter-first"));
 }
 export function validPlanningInputRow(value: unknown, owner: string): value is PlanningInputRow {
   return exactKeys(value, ["version", "owner", "revision", "inputs"]) && value.version === 1 &&
