@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { containsBundleExposure } from "./ci/security-check.mjs";
 
-const dist = "dist-personal";
+const dist = process.argv.find(arg => arg.startsWith("--build="))?.slice(8) ?? "dist-personal";
 const buffer = name => readFile(join(dist, name));
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 const release = JSON.parse(await buffer("personal-release.json"));
@@ -61,5 +61,7 @@ assert.ok(initial.some(name => name.endsWith(".js")));
 assert.ok(initial.some(name => name.endsWith(".css")));
 const entryBytes = initial.reduce((total, name) => total + allBuffers.get(name).length, 0);
 const entryGzipBytes = initial.reduce((total, name) => total + gzipSync(allBuffers.get(name)).length, 0);
-console.log(JSON.stringify({ id, scope, schema, shellFiles: allBuffers.size, cachedBytes, entryBytes, entryGzipBytes }));
+const initialJsGzipBytes = initial.filter(name => name.endsWith(".js"))
+  .reduce((total, name) => total + gzipSync(allBuffers.get(name)).length, 0);
+console.log(JSON.stringify({ id, scope, schema, shellFiles: allBuffers.size, cachedBytes, entryBytes, entryGzipBytes, initialJsGzipBytes }));
 console.log("Personal PWA release checksums, icons, runtime scope, shell and security checks passed.");

@@ -15,18 +15,28 @@ import { useDataServices } from "../data/DataServicesContext";
 import { AppearanceStudio } from "./appearance/AppearanceStudio";
 import { useWorkspace } from "../workspace/workspaceContext";
 import type { PersonalWorkspace } from "./personalRegistry";
-import { PersonalMorningBrief } from "./PersonalMorningBrief";
 import { PersonalCommandPalette, type PersonalCommand } from "./PersonalCommandPalette";
 
 const deterministicAtlas = new AtlasAIOrchestrator(null);
 const Statistics = lazy(() => import("../pages/Statistics"));
 const Reviews = lazy(() => import("../pages/Reviews"));
 const PersonalDashboard = lazy(() => import("./widgets/PersonalDashboard"));
+const PersonalMorningBrief = lazy(() => import("./PersonalMorningBrief").then(module => ({ default: module.PersonalMorningBrief })));
+const PrimeContextSummary = lazy(() => import("./atlas/PrimeContextSummary"));
 const LocalFocusApplication = lazy(() => import("../focus/LocalFocusApplication")
   .then(module => ({ default: module.LocalFocusApplication })));
 const pages = new Set(["dashboard", "planning", "tasks", "habits", "statistics", "reviews", "settings", "atlas", "focus"]);
 const loadingPage = <p role="status" className="p-4 text-lifeos-text-secondary">Opening page…</p>;
 const focusAppearance = () => document.getElementById("personal-appearance")?.focus();
+
+function PrimeContext({ workspace, page, onOpen }: { workspace: PersonalWorkspace; page: "planning" | "tasks"; onOpen(): void }) {
+  const [open, setOpen] = useState(false);
+  return <details className="lifeos-surface-panel mx-auto mb-4 max-w-7xl p-4"
+    onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary className="cursor-pointer font-semibold">{page === "planning" ? "Check goal feasibility with ATLAS" : "Review what fits today with ATLAS"}</summary>
+    {open && <Suspense fallback={loadingPage}><PrimeContextSummary workspace={workspace} page={page} onOpen={onOpen} /></Suspense>}
+  </details>;
+}
 
 function LocalPreferences({ recovery }: { recovery?: ReactNode }) {
   const { profile } = useApp();
@@ -140,14 +150,22 @@ export function PersonalApplication({ workspace, recovery }: {
           orchestrator={deterministicAtlas} navigation={{ navigate, openCapture, openFocus }} />
       </Suspense>;
     })()}
-    {page === "planning" && <section data-personal-page="planning" aria-label="Planning workspace"><Planning onNavigate={navigate} /></section>}
-    {page === "tasks" && <section data-personal-page="tasks" aria-label="Task workspace"><Tasks /></section>}
+    {page === "planning" && <section data-personal-page="planning" aria-label="Planning workspace">
+      <PrimeContext key={workspace.database.name + ":planning"} workspace={workspace} page="planning" onOpen={() => navigate("atlas")} />
+      <Planning onNavigate={navigate} />
+    </section>}
+    {page === "tasks" && <section data-personal-page="tasks" aria-label="Task workspace">
+      <PrimeContext key={workspace.database.name + ":tasks"} workspace={workspace} page="tasks" onOpen={() => navigate("atlas")} />
+      <Tasks />
+    </section>}
     {page === "habits" && <section data-personal-page="habits" aria-label="Habit workspace"><Habits /></section>}
     <Suspense fallback={loadingPage}>
       {page === "statistics" && <Statistics onEmptyTasks={() => navigate("tasks")} />}
       {page === "reviews" && <Reviews local onCreateLifeGoal={() => navigate("planning")} />}
     </Suspense>
     {page === "settings" && <LocalPreferences recovery={recovery} />}
-    {page === "atlas" && <PersonalMorningBrief orchestrator={deterministicAtlas} navigate={navigate} />}
+    {page === "atlas" && <Suspense fallback={loadingPage}>
+      <PersonalMorningBrief key={workspace.database.name} orchestrator={deterministicAtlas} navigate={navigate} workspace={workspace} />
+    </Suspense>}
   </AppShell>;
 }

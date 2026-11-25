@@ -10,13 +10,20 @@ import { setTimeout as delay } from "node:timers/promises";
 import { containsBundleExposure } from "../ci/security-check.mjs";
 import { runNexusPilot } from "./nexus-pilot.mjs";
 import { prepareHorizonFixtures, runHorizonPilot } from "./horizon-pilot.mjs";
+import { runPrimePilot } from "./prime-pilot.mjs";
 
 const executable = process.argv[2];
 const screenshots = process.argv.slice(3).find(arg => !arg.startsWith("--"));
 const horizonLive = process.argv.includes("--horizon-live");
 const horizonFixtures = process.argv.includes("--horizon");
 const horizon = horizonLive || horizonFixtures;
+const prime = process.argv.includes("--prime");
+const offset = ((6 - new Date().getUTCHours() + 36) % 24) - 12;
+const primeZone = !offset ? "UTC" : "Etc/GMT" + (offset > 0 ? "-" : "+") + Math.abs(offset);
+const startupSamples = Number(process.argv.find(arg => /^--startup=[1-9]\d?$/.test(arg))?.split("=")[1] ?? 0);
+const build = process.argv.find(arg => arg.startsWith("--build="))?.slice(8) ?? "dist-personal";
 if (horizonLive && horizonFixtures) throw Error("Choose live or fixture verification");
+if (startupSamples && horizon) throw Error("Startup measurements use the unmodified offline shell");
 const portArgument = process.argv.find(arg => /^--port=\d{4,5}$/.test(arg));
 const serverPort = portArgument ? Number(portArgument.split("=")[1]) : 5296;
 if (!executable) throw Error("Pass the absolute path of an installed Chromium browser");
@@ -25,14 +32,16 @@ const profile = await mkdtemp(join(tempRoot, "lifeos-personal-pilot-"));
 const downloads = join(profile, "downloads");
 await mkdir(downloads);
 const base = "/personal/";
-const html = await readFile("dist-personal/index.html");
+const html = await readFile(join(build, "index.html"));
 const assets = new Map([[base, html], [base + "index.html", html]]);
+const releaseManifest = JSON.parse(await readFile(join(build, "personal-release.json"), "utf8"));
 for (const name of ["manifest.webmanifest", "connector-frame.html", "service-worker.js", "icon-192.png", "icon-512.png", "icon-maskable.png", "personal-release.json"]) {
-  assets.set(base + name, await readFile("dist-personal/" + name));
+  if (name === "connector-frame.html" && !Object.hasOwn(releaseManifest.files, name)) continue;
+  assets.set(base + name, await readFile(join(build, name)));
 }
-for (const name of await readdir("dist-personal/assets")) {
+for (const name of await readdir(join(build, "assets"))) {
   assert.match(name, /^[-a-zA-Z0-9_]+\.(?:js|css)$/);
-  const bytes = await readFile("dist-personal/assets/" + name);
+  const bytes = await readFile(join(build, "assets", name));
   assert.equal(containsBundleExposure(bytes.toString()), false);
   assets.set(base + "assets/" + name, bytes);
 }
@@ -190,6 +199,7 @@ async function attach(id) {
   await page.send("Runtime.enable");
   await page.send("Log.enable");
   await page.send("Page.enable");
+  if (prime) await page.send("Emulation.setTimezoneOverride", { timezoneId: primeZone });
   await page.send("Emulation.setDeviceMetricsOverride", { width: 1366, height: 900, deviceScaleFactor: 1, mobile: false });
 }
 async function installedAppCommand(command, params) {
@@ -293,7 +303,7 @@ try {
     })()`), true, selector));
   }
   async function key(name, modifiers = 0) {
-    const code = name === "Tab" ? 9 : 27;
+    const code = { Tab: 9, Enter: 13, Escape: 27 }[name];
     for (const type of ["rawKeyDown", "keyUp"]) {
       await page.send("Input.dispatchKeyEvent", { type, key: name, code: name, windowsVirtualKeyCode: code, modifiers });
     }
@@ -509,7 +519,66 @@ try {
   await see("Capture inbox");
   await poll(async () => assert.equal(await evaluate("Boolean(navigator.serviceWorker.controller)"), true));
   await screenshot("empty-today");
-  if (horizonLive) {
+  if (startupSamples) {
+    await stopServer();
+    const samples = [];
+    for (let i = 0; i < startupSamples; i++) {
+      await stopChrome();
+      await startChrome();
+      await attach((await browser.send("Target.createTarget", { url: "about:blank" })).targetId);
+      await page.send("Performance.enable");
+      await page.send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
+        const audit = window.startupAudit = { longTasks: [], frames: 0, indexedDbOpens: 0 };
+        const open = indexedDB.open.bind(indexedDB);
+        indexedDB.open = (...args) => {
+          const request = open(...args);
+          audit.indexedDbOpens++;
+          request.addEventListener("success", () => { audit.lastIndexedDbOpen = Math.round(performance.now()); }, { once: true });
+          return request;
+        };
+        new PerformanceObserver(list => {
+          audit.longTasks.push(...list.getEntries().map(entry => Math.round(entry.duration)));
+        }).observe({ type: "longtask", buffered: true });
+        const observer = new MutationObserver(records => {
+          for (const record of records) for (const node of record.addedNodes)
+            if (node.nodeName === "IFRAME" && node.src.endsWith("/connector-frame.html")) audit.frames++;
+          const ready = document.querySelector("main")?.innerText.includes("Capture inbox") &&
+            document.querySelector("main")?.innerText.includes("Edit dashboard");
+          if (ready) {
+            observer.disconnect();
+            requestAnimationFrame(() => requestAnimationFrame(() => { audit.ready = performance.now(); }));
+          }
+        });
+        observer.observe(document, { childList: true, subtree: true });
+      })()` });
+      await page.send("Page.navigate", { url: manifestId });
+      const measurement = await poll(async () => {
+        const entry = await evaluate(`(() => {
+          const audit = window.startupAudit;
+          if (!audit?.ready) return;
+          const resources = performance.getEntriesByType("resource");
+          return { ms: Math.round(audit.ready), longTasks: audit.longTasks, frames: audit.frames,
+            eagerConnectors: resources.filter(entry => /ConnectedWidgetView|connector-frame|transport-/.test(entry.name)).length,
+            eagerPrime: resources.filter(entry => /PersonalMorningBrief|PrimeContextSummary|usePrimeDate-/.test(entry.name)).length,
+            scripts: resources.filter(entry => new URL(entry.name).pathname.endsWith(".js")).length,
+            indexedDbOpens: audit.indexedDbOpens, lastIndexedDbOpenMs: audit.lastIndexedDbOpen,
+            navigationResponseMs: Math.round(performance.getEntriesByType("navigation")[0]?.responseEnd ?? 0) };
+        })()`);
+        assert.ok(entry, "Dashboard and editor action become visible offline");
+        return entry;
+      });
+      assert.equal(measurement.frames + measurement.eagerConnectors + measurement.eagerPrime, 0);
+      assert.equal(await evaluate("Boolean(navigator.serviceWorker.controller)"), true);
+      const { metrics } = await page.send("Performance.getMetrics");
+      const measuredMs = name => Math.round(1000 * (metrics.find(item => item.name === name)?.value ?? 0));
+      samples.push({ ...measurement, scriptMs: measuredMs("ScriptDuration"),
+        layoutAndStyleMs: measuredMs("LayoutDuration") + measuredMs("RecalcStyleDuration") });
+    }
+    assert.deepEqual(outside, []);
+    assert.deepEqual(exceptions, []);
+    assert.deepEqual(contentPolicyViolations, []);
+    console.log(JSON.stringify({ browser: version.Browser, release: releaseManifest.id, samples }));
+  } else if (horizonLive) {
     await runHorizonPilot({ live: true, click, see, evaluate, poll, fill, selector, inventory, viewport, screenshot,
       reload: () => page.send("Page.reload"),
       changeNetwork: offline => page.send("Network.emulateNetworkConditions",
@@ -632,6 +701,7 @@ try {
   await see("Synthetic reading");
   await click("Refresh brief");
   console.log("PASS synthetic habit and deterministic ATLAS brief");
+  if (prime) await runPrimePilot({ click, see, fill, evaluate, key, poll, viewport, screenshot, inventory, selector });
   await page.send("Network.emulateNetworkConditions", { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
   assert.equal(await evaluate("navigator.onLine"), false);
   await click("Focus");
@@ -718,6 +788,16 @@ try {
   assert.deepEqual(await selector(), restored);
   await verifyXP(xp);
   const restoredRows = await inventory(restored.active);
+  if (prime) {
+    const primeInputs = rows => rows.find(row => row.collection === "atlas-planning-inputs")?.value;
+    assert.equal(primeInputs(restoredRows).owner, "local:" + restored.active);
+    assert.equal(primeInputs(restoredRows).revision, 1);
+    assert.deepEqual(primeInputs(restoredRows).inputs, primeInputs(archiveSource).inputs);
+    await click("ATLAS brief");
+    await see("Goal feasibility");
+    await see("50 min reserved");
+    assert.ok(!(await evaluate("document.body.innerText")).includes("Temporary plan"));
+  }
   for (const domain of ["life-goals", "monthly-outcomes", "weekly-focuses", "tasks", "habit-definitions", "execution-history", "profiles"]) {
     const records = rows => rows.filter(row => row.collection === domain).sort((a, b) => a.value.order - b.value.order).map(row => {
       if (domain !== "profiles") return row.value.record;
@@ -847,6 +927,12 @@ try {
   })()`);
   assert.equal(resources, Object.keys(JSON.parse(assets.get(base + "personal-release.json")).files).length);
   await verifyXP(xp);
+  if (prime) {
+    await click("ATLAS brief");
+    await see("50 min reserved");
+    assert.ok([...cacheResponses].some(path => path.includes("/PersonalMorningBrief-")));
+    console.log("PASS Prime cold startup and planning input hydration with the local server stopped");
+  }
   await click("Reviews");
   await see("Reviews");
   await click("Focus");
@@ -985,14 +1071,14 @@ try {
   assert.deepEqual(await inventory(original.active), latest);
   const storage = await evaluate("navigator.storage.estimate()");
   console.log("PASS update waited for both clients and the pending save, then reopened offline with unchanged data");
-  if (process.argv.includes("--nexus") || horizon) {
+  if (process.argv.includes("--nexus") || horizon || prime) {
     assert.deepEqual(outside, []);
     const backupDir = join(profile, "nexus-backups");
     await mkdir(backupDir);
     await browser.send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: backupDir });
     await startServer();
     const applyUpdate = async () => {
-      const label = horizon ? "horizon-layout" : "nexus-layout";
+      const label = prime ? "prime-layout" : horizon ? "horizon-layout" : "nexus-layout";
       const id = serveVersion(label);
       await requestUpdate();
       await poll(async () => assert.equal(await evaluate(updateWaiting), true));
@@ -1030,6 +1116,23 @@ try {
     };
     if (process.argv.includes("--nexus")) await runNexusPilot(pilot);
     if (horizon) await runHorizonPilot({ ...pilot, live: false });
+    if (prime) {
+      await click("Cancel session");
+      await see("Session cancelled.");
+      await click("Leave Focus Mode");
+      await click("Edit dashboard");
+      await click("Save layout");
+      await click("Open ATLAS");
+      await see("50 min reserved");
+      await click("Dashboard");
+      const beforeUpdate = await inventory(original.active);
+      await applyUpdate();
+      await pilot.verifyWallpaper();
+      assert.deepEqual(await inventory(original.active), beforeUpdate);
+      await click("Open ATLAS");
+      await see("50 min reserved");
+      console.log("PASS Prime protected restore, workspace switch, compatible update, wallpaper and ATLAS widget navigation");
+    }
   }
   assert.deepEqual(outside, []);
   assert.deepEqual(exceptions, []);

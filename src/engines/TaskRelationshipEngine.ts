@@ -31,6 +31,24 @@ export interface TaskRelationship {
 }
 
 export class TaskRelationshipEngine {
+  /** Shared relationship semantics for callers that already have indexed canonical references. */
+  static resolveTask(
+    task: Task,
+    lookup: {
+      week(id: number): WeeklyTarget | undefined;
+      month(id: number): MonthlyTarget | undefined;
+      goal(id: number): LifeGoal | undefined;
+    }
+  ): TaskRelationship {
+    const weeklyTarget = task.weeklyTargetId === undefined ? undefined : lookup.week(task.weeklyTargetId);
+    if (!weeklyTarget) return { task, scope: "standalone" };
+    const monthlyTarget = weeklyTarget.monthlyTargetId === undefined ? undefined : lookup.month(weeklyTarget.monthlyTargetId);
+    if (!monthlyTarget) return { task, weeklyTarget, scope: "weekly" };
+    const lifeGoal = monthlyTarget.goalId === undefined ? undefined : lookup.goal(monthlyTarget.goalId);
+    return lifeGoal ? { task, weeklyTarget, monthlyTarget, lifeGoal, scope: "goal" }
+      : { task, weeklyTarget, monthlyTarget, scope: "personal" };
+  }
+
   static resolve(
     state: TaskRelationshipState,
     taskId: number
@@ -41,95 +59,11 @@ export class TaskRelationshipEngine {
           item.id === taskId
       );
 
-    if (!task) {
-      return null;
-    }
-
-    if (
-      task.weeklyTargetId ===
-      undefined
-    ) {
-      return {
-        task,
-        scope: "standalone",
-      };
-    }
-
-    const weeklyTarget =
-      state.weeklyTargets.find(
-        (item) =>
-          item.id ===
-          task.weeklyTargetId
-      );
-
-    if (!weeklyTarget) {
-      return {
-        task,
-        scope: "standalone",
-      };
-    }
-
-    if (
-      weeklyTarget.monthlyTargetId ===
-      undefined
-    ) {
-      return {
-        task,
-        weeklyTarget,
-        scope: "weekly",
-      };
-    }
-
-    const monthlyTarget =
-      state.monthlyTargets.find(
-        (item) =>
-          item.id ===
-          weeklyTarget.monthlyTargetId
-      );
-
-    if (!monthlyTarget) {
-      return {
-        task,
-        weeklyTarget,
-        scope: "weekly",
-      };
-    }
-
-    if (
-      monthlyTarget.goalId ===
-      undefined
-    ) {
-      return {
-        task,
-        weeklyTarget,
-        monthlyTarget,
-        scope: "personal",
-      };
-    }
-
-    const lifeGoal =
-      state.lifeGoals.find(
-        (item) =>
-          item.id ===
-          monthlyTarget.goalId
-      );
-
-    if (!lifeGoal) {
-      return {
-        task,
-        weeklyTarget,
-        monthlyTarget,
-        scope: "personal",
-      };
-    }
-
-    return {
-      task,
-      weeklyTarget,
-      monthlyTarget,
-      lifeGoal,
-      scope: "goal",
-    };
+    return task ? this.resolveTask(task, {
+      week: id => state.weeklyTargets.find(item => item.id === id),
+      month: id => state.monthlyTargets.find(item => item.id === id),
+      goal: id => state.lifeGoals.find(item => item.id === id),
+    }) : null;
   }
 
   static resolveAll(

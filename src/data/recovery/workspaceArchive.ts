@@ -13,6 +13,7 @@ import type { Task, LifeGoal, MonthlyTarget, WeeklyTarget } from "../../shared/t
 import type { HabitCompletion, HabitDefinition } from "../../shared/habits";
 import type { AtlasMemoryItem } from "../../atlas/memory/types";
 import { DASHBOARD_DATASET, DASHBOARD_ID, validDashboardRow } from "../../personal/widgets/widgetLayout.ts";
+import { PRIME_DATASET, PRIME_ID, validPlanningInputRow } from "../../atlas/prime/planningInputs.ts";
 
 export const ARCHIVE_FORMAT = 1;
 export const MAX_ARCHIVE_BYTES = 16 * 1024 * 1024;
@@ -28,7 +29,13 @@ export const ARCHIVE_DATASETS = [
   "parent-execution-receipts", "focus-finalization-receipts",
 ] as const;
 type Dataset = typeof ARCHIVE_DATASETS[number];
-type Datasets = Record<Dataset, LocalRecord[]> & Partial<Record<typeof DASHBOARD_DATASET, LocalRecord[]>>;
+const optionalDatasets = {
+  [DASHBOARD_DATASET]: { id: DASHBOARD_ID, valid: validDashboardRow },
+  [PRIME_DATASET]: { id: PRIME_ID, valid: validPlanningInputRow },
+} as const;
+const optionalNames = [DASHBOARD_DATASET, PRIME_DATASET] as const;
+type OptionalDataset = typeof optionalNames[number];
+type Datasets = Record<Dataset, LocalRecord[]> & Partial<Record<OptionalDataset, LocalRecord[]>>;
 type Body = {
   format: 1;
   application: string;
@@ -36,7 +43,7 @@ type Body = {
   createdAt: string;
   workspaceId: string;
   data: Datasets;
-  inventory: Record<Dataset, number> & Partial<Record<typeof DASHBOARD_DATASET, number>>;
+  inventory: Record<Dataset, number> & Partial<Record<OptionalDataset, number>>;
 };
 export type WorkspaceArchive = Body & { digest: string };
 
@@ -105,18 +112,19 @@ function validateDatasets(body: Body) {
   const owner = workspaceKey(localWorkspaceIdentity(body.workspaceId));
   check(body.format === ARCHIVE_FORMAT && body.application === APP_RELEASE && body.schema === LOCAL_SCHEMA_VERSION && dateTime(body.createdAt));
   check(recordObject(body.data) && recordObject(body.inventory));
-  const hasDashboard = Object.hasOwn(body.data, DASHBOARD_DATASET);
-  const datasetCount = ARCHIVE_DATASETS.length + Number(hasDashboard);
+  const presentOptional = optionalNames.filter(name => Object.hasOwn(body.data, name));
+  const datasetCount = ARCHIVE_DATASETS.length + presentOptional.length;
   check(Object.keys(body.data).length === datasetCount && Object.keys(body.inventory).length === datasetCount);
-  if (hasDashboard) {
-    const rows = body.data[DASHBOARD_DATASET];
-    check(Array.isArray(rows) && rows.length === 1 && body.inventory[DASHBOARD_DATASET] === 1);
+  for (const name of presentOptional) {
+    const rows = body.data[name];
+    const field = optionalDatasets[name];
+    check(Array.isArray(rows) && rows.length === 1 && body.inventory[name] === 1);
     const row = rows[0];
-    check(recordObject(row) && Object.keys(row).length === 3 && row.collection === DASHBOARD_DATASET &&
-      row.id === DASHBOARD_ID && validDashboardRow(row.value, owner));
+    check(recordObject(row) && Object.keys(row).length === 3 && row.collection === name &&
+      row.id === field.id && field.valid(row.value, owner));
   }
   const domain = new Map<Dataset, Record<string, unknown>[]>();
-  let count = Number(hasDashboard);
+  let count = presentOptional.length;
   for (const name of ARCHIVE_DATASETS) {
     const rows = body.data[name];
     check(Array.isArray(rows) && body.inventory[name] === rows.length);
@@ -205,11 +213,11 @@ export async function exportWorkspaceArchive(db: LocalWorkspaceDatabase, scope: 
   check(identity.kind === "local");
   const data = await db.transaction<Datasets>("readonly", tx => {
     const result = {} as Datasets;
-    const datasets = [...ARCHIVE_DATASETS, DASHBOARD_DATASET] as const;
+    const datasets = [...ARCHIVE_DATASETS, ...optionalNames] as const;
     let pending = datasets.length;
     for (const name of datasets) tx.list(name, rows => {
       authorize();
-      if (name !== DASHBOARD_DATASET || rows.length) result[name] = rows;
+      if (name !== DASHBOARD_DATASET && name !== PRIME_DATASET || rows.length) result[name] = rows;
       if (--pending === 0) tx.result(result);
     });
   });

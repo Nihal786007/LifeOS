@@ -9,6 +9,7 @@ import {
   ARCHIVE_DATASETS, canonicalArchiveJSON, exportWorkspaceArchive, parseWorkspaceArchive,
 } from "./workspaceArchive.ts";
 import { DASHBOARD_DATASET, isConnected, validDashboardRow, withConnection } from "../../personal/widgets/widgetLayout.ts";
+import { PRIME_DATASET, validPlanningInputRow } from "../../atlas/prime/planningInputs.ts";
 
 type Options = Pick<LocalDatabaseOptions, "factory" | "channelFactory">;
 
@@ -55,6 +56,10 @@ export async function restoreWorkspaceCandidate(text: string, requester: TaskExe
       ? withConnection(widget, false) : widget) ?? null;
     rows.push({ ...row, value: { ...row.value, widgets, owner, revision: 1 } });
   }
+  for (const row of archive.data[PRIME_DATASET] ?? []) {
+    check(validPlanningInputRow(row.value, "local:" + archive.workspaceId));
+    rows.push({ ...row, value: { ...row.value, owner, revision: 1 } });
+  }
 
   const candidate = new LocalWorkspaceDatabase(identity, {
     factory: options.factory, channelFactory: options.channelFactory, requireNew: true,
@@ -99,8 +104,10 @@ export async function restoreWorkspaceCandidate(text: string, requester: TaskExe
         check(verifyContent(verification.data[dataset]) === verifyContent(rows.filter(row => row.collection === dataset)));
       }
     }
-    check(verifyContent(verification.data[DASHBOARD_DATASET] ?? []) ===
-      verifyContent(rows.filter(row => row.collection === DASHBOARD_DATASET)));
+    for (const dataset of [DASHBOARD_DATASET, PRIME_DATASET] as const) {
+      check(verifyContent(verification.data[dataset] ?? []) ===
+        verifyContent(rows.filter(row => row.collection === dataset)));
+    }
     authorize();
     return { identity, inventory: verification.inventory };
   } finally {

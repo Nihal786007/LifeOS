@@ -1,30 +1,33 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import Button from "../components/ui/Button";
 import Card from "../components/ui/Card";
 import { useAtlasCanonicalState } from "../atlas/state/useAtlasCanonicalState";
 import { composeDailyPlan } from "../atlas/dailyPlan/composeDailyPlan";
 import type { AtlasAIOrchestrator } from "../atlas/orchestration/AtlasAIOrchestrator";
+import type { PersonalWorkspace } from "./personalRegistry";
+import { PrimeCenter } from "./atlas/PrimeCenter";
+import { usePrimeDate } from "./atlas/usePrimeDate";
 
-export function PersonalMorningBrief({ orchestrator, navigate }: {
+export function PersonalMorningBrief({ orchestrator, navigate, workspace }: {
   orchestrator: Pick<AtlasAIOrchestrator, "buildDeterministicPackage">;
   navigate(destination: "tasks" | "planning" | "habits"): void;
+  workspace?: PersonalWorkspace;
 }) {
-  const source = useAtlasCanonicalState();
-  const [refreshedAt, setRefreshedAt] = useState("");
-  const plan = useMemo(() => {
-    const state = refreshedAt > source.capturedAt ? { ...source, capturedAt: refreshedAt } : source;
-    return composeDailyPlan(state, orchestrator.buildDeterministicPackage(state));
-  }, [source, refreshedAt, orchestrator]);
-  const refresh = () => setRefreshedAt(new Date().toISOString());
+  const { current: state, refresh } = usePrimeDate(useAtlasCanonicalState());
+  const { report, plan } = useMemo(() => {
+    const pack = orchestrator.buildDeterministicPackage(state);
+    return { report: pack.intelligenceReport, plan: composeDailyPlan(state, pack) };
+  }, [state, orchestrator]);
 
   return <div className="mx-auto max-w-5xl space-y-5">
     <header className="lifeos-page-header flex flex-wrap items-start justify-between gap-4">
       <div>
         <h1 className="lifeos-page-title">ATLAS morning brief</h1>
-        <p className="lifeos-page-description">See what to work on first, which habits are due and why each item is here. Refreshing only rereads your workspace.</p>
+        <p className="lifeos-page-description">See what fits today, protect your commitments, and compare changes before making them.</p>
       </div>
       <Button variant="secondary" onClick={refresh}>Refresh brief</Button>
     </header>
+    {workspace && <PrimeCenter workspace={workspace} state={state} report={report} brief={plan} />}
     {!plan ? <p role="status">ATLAS couldn’t build your brief. Try refreshing it.</p> : <>
       <Card>
         <h2 className="text-xl font-bold">What matters today</h2>
