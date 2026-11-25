@@ -1,114 +1,142 @@
 .signature-film {
-  --signature-length: 4.2s;
+  --signature-length: 6s;
   position: fixed;
-  inset: auto max(1rem, env(safe-area-inset-right)) max(5rem, calc(env(safe-area-inset-bottom) + 1rem)) auto;
-  z-index: 45;
-  inline-size: min(35rem, calc(100vw - 2rem));
-  block-size: min(21rem, 40dvh);
+  inset: 0;
+  z-index: 90;
   isolation: isolate;
   overflow: hidden;
-  pointer-events: none;
-  border: 1px solid #5f788e;
-  border-radius: 1.4rem;
-  background: #0a1423;
-  color: #f3f7ff;
-  box-shadow: 0 16px 58px #02061570, inset 0 1px #c3ecff36;
+  background: #07101b;
+  color: #edf5ff;
   animation: signature-arrival var(--signature-length) both ease-out;
 }
-.signature-film[data-signature-film="short"] { --signature-length: 1.05s; }
-.signature-film-art, .signature-film-pulse, .signature-film-orbit { position: absolute; inset: 0; }
+.signature-film[data-signature-film="short"] { --signature-length: 1.25s; }
+.signature-film-art, .signature-film-pulse, .signature-film-orbit, .signature-film-horizon { position: absolute; inset: 0; }
 .signature-film-art {
-  background: linear-gradient(155deg, #192d42 0%, #0a1423 54%, #111b36 100%);
+  background: radial-gradient(ellipse at 50% 42%, #1e374b, #0b1929 44%, #060a13 92%);
 }
 .signature-film-pulse {
-  background: radial-gradient(ellipse at 50% 44%, #519db875, #342e6540 35%, transparent 70%);
-  animation: signature-awaken var(--signature-length) both ease-in-out;
+  background: radial-gradient(ellipse at 50% 46%, #9deaffbb 0%, #2f8dad69 13%, #43529938 29%, transparent 64%);
+  animation: signature-awaken var(--signature-length) both ease-out;
 }
 .signature-film-orbit {
-  inset: 11% 13%;
+  inset: 12vh 12vw 19vh;
+  border: 1px solid #9bdffe52;
   border-radius: 50%;
-  border: 1px solid #8bd7ee65;
-  box-shadow: inset 0 0 18px #337eaf30;
+  box-shadow: inset 0 0 40px #4eb9e525, 0 0 70px #1c75ab1f;
   animation: signature-orbit var(--signature-length) both cubic-bezier(.22,.72,.24,1);
+}
+.signature-film-orbit::before, .signature-film-orbit::after {
+  content: "";
+  position: absolute;
+  inset: 8%;
+  border-radius: inherit;
+  border: 1px solid #7cd2f03d;
+}
+.signature-film-orbit::after { inset: -13%; border-color: #81b8f025; }
+.signature-film-horizon {
+  inset: auto -25vw -24vh;
+  height: 52vh;
+  background: repeating-linear-gradient(90deg, transparent 0 7.5vw, #7fd8fd20 7.5vw calc(7.5vw + 1px)),
+    repeating-linear-gradient(0deg, transparent 0 3.5vh, #a1cefd1f 3.5vh calc(3.5vh + 1px));
+  mask-image: radial-gradient(ellipse, #000 15%, transparent 68%);
+  transform: perspective(20rem) rotateX(53deg);
+  animation: signature-horizon var(--signature-length) both ease-out;
 }
 .signature-film-rail {
   position: absolute;
-  inset: 48% 0 auto;
+  inset: 45% -10% auto;
   height: 1px;
-  background: linear-gradient(90deg, transparent, #7ee2fb, transparent);
+  background: linear-gradient(90deg, transparent, #a0e6ff, transparent);
+  box-shadow: 0 0 16px #b8edfb7a;
   animation: signature-assembly var(--signature-length) both ease-out;
 }
-.signature-film-rail-leading { --signature-rail-offset: -82px; rotate: -13deg; }
-.signature-film-rail-trailing { --signature-rail-offset: 86px; rotate: 13deg; }
+.signature-film-rail-leading { --signature-rail-offset: -29vh; rotate: -15deg; }
+.signature-film-rail-trailing { --signature-rail-offset: 29vh; rotate: 15deg; }
 .signature-film-identity {
   position: absolute;
-  inset: 8% 6% 24%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: clamp(.7rem, 3vw, 1.25rem);
-  font-size: clamp(2.1rem, 7vw, 4rem);
+  inset: 10% 5% 31%;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: clamp(.7rem, 3vh, 1.6rem);
+  font-size: clamp(4.4rem, 13vw, 10rem);
+  line-height: .9;
   font-weight: 700;
-  letter-spacing: -.07em;
+  letter-spacing: -.077em;
+  text-shadow: 0 6px 48px #87caff4d;
   animation: signature-identity var(--signature-length) both cubic-bezier(.2,.75,.3,1);
 }
 .signature-film-identity img {
-  inline-size: clamp(3.4rem, 16vw, 5.5rem);
+  inline-size: clamp(3.6rem, min(13vw, 13vh), 7.5rem);
   block-size: auto;
-  border: 1px solid #7acbe271;
-  border-radius: 24%;
-  box-shadow: 0 0 24px #36b9ed3b, 0 8px 24px #03081590;
+  border: 1px solid #9fe0fc91;
+  border-radius: 23%;
+  box-shadow: 0 0 48px #43bdf254, 0 8px 24px #03081590;
+}
+.signature-film-purpose {
+  position: absolute;
+  inset: 67% clamp(1rem, 6vw, 6rem) auto;
+  text-align: center;
+  font-size: clamp(1rem, 2.7vw, 2.15rem);
+  font-weight: 600;
+  letter-spacing: .025em;
+  animation: signature-purpose var(--signature-length) both ease-out;
+}
+.signature-film-purpose p + p {
+  margin-top: clamp(.35rem, 1.5vh, .9rem);
+  color: #bfd3e7;
+  font-size: clamp(.86rem, 1.4vw, 1.1rem);
+  font-weight: 400;
 }
 .signature-film-skip {
   position: absolute;
-  inset: auto .65rem .65rem auto;
-  pointer-events: auto;
+  inset: auto max(1.15rem, env(safe-area-inset-right)) max(1.15rem, env(safe-area-inset-bottom)) auto;
   min-height: 44px;
-  padding: .5rem .85rem;
-  border: 1px solid #91b6ce;
-  border-radius: .7rem;
-  background: #172c44;
-  color: #f3f7ff;
+  padding: .5rem 1rem;
+  border: 1px solid #96b5cb;
+  border-radius: .6rem;
+  background: #111e2e;
+  color: #edf5ff;
   font: inherit;
   font-size: .875rem;
   font-weight: 650;
 }
-.signature-film-skip:focus-visible { outline: 2px solid #a8e8ff; outline-offset: 2px; }
+.signature-film-skip:focus-visible { outline: 2px solid #a8e8ff; outline-offset: 3px; }
 @keyframes signature-awaken {
-  0% { transform: scale(.18); opacity: .15; }
-  28% { transform: scale(.8); opacity: .92; }
-  54%, 91% { transform: scale(1.12); opacity: .6; }
-  100% { transform: scale(1.4); opacity: 0; }
+  0% { transform: scale(.13); opacity: .28; }
+  22% { transform: scale(.82); opacity: .94; }
+  61%, 100% { transform: scale(1.25); opacity: .59; }
 }
 @keyframes signature-orbit {
-  0%, 12% { opacity: 0; transform: scale(1.4) rotate(-12deg); }
-  46% { opacity: .75; transform: scale(.92) rotate(6deg); }
-  76%, 97% { opacity: .32; transform: scale(1.05) rotate(0deg); }
-  100% { opacity: 0; }
+  0%, 9% { opacity: 0; transform: scale(1.32) rotate(-9deg); }
+  34% { opacity: .8; transform: scale(.92) rotate(6deg); }
+  69%, 100% { opacity: .45; transform: scale(1.06) rotate(0deg); }
 }
+@keyframes signature-horizon { 0%, 12% { opacity: 0; } 50%, 100% { opacity: .9; } }
 @keyframes signature-assembly {
-  0%, 14% { opacity: 0; transform: translateY(var(--signature-rail-offset)) scaleX(.35); }
-  32% { opacity: .75; }
-  58%, 100% { opacity: 0; transform: translateY(0) scaleX(1); }
+  0%, 12% { opacity: 0; transform: translateY(var(--signature-rail-offset)) scaleX(.42); }
+  28% { opacity: .85; }
+  57%, 100% { opacity: 0; transform: translateY(0) scaleX(1); }
 }
 @keyframes signature-identity {
-  0%, 36% { opacity: 0; transform: translateY(13px) scale(.94); }
-  62%, 91% { opacity: 1; transform: translateY(0) scale(1); }
-  100% { opacity: 0; transform: translateY(-4px) scale(1.02); }
+  0%, 29% { opacity: 0; transform: translateY(1rem) scale(.92); }
+  54%, 100% { opacity: 1; transform: none; }
 }
-@keyframes signature-arrival {
-  0%, 92% { opacity: 1; }
-  100% { opacity: 0; }
+@keyframes signature-purpose {
+  0%, 50% { opacity: 0; transform: translateY(.5rem); }
+  66%, 100% { opacity: 1; transform: none; }
 }
-.signature-film[data-signature-film="still"] { animation: none; }
-.signature-film[data-signature-film="still"] :is(.signature-film-art, .signature-film-pulse, .signature-film-orbit, .signature-film-rail, .signature-film-identity) {
-  animation: none;
-}
+@keyframes signature-arrival { 0%, 87% { opacity: 1; } 100% { opacity: 0; } }
+.signature-film[data-signature-film="short"] .signature-film-identity,
+.signature-film[data-signature-film="short"] .signature-film-purpose { animation-name: signature-short-identity; }
+@keyframes signature-short-identity { from { opacity: .7; transform: translateY(.4rem); } to { opacity: 1; transform: none; } }
+.signature-film[data-signature-film="still"], .signature-film[data-signature-film="still"] * { animation: none; }
 .signature-film[data-signature-film="still"] .signature-film-rail { opacity: 0; }
+@media (max-height: 470px) {
+  .signature-film-identity { inset-block: 3% 33%; font-size: clamp(3rem, 12vh, 5rem); gap: .55rem; }
+  .signature-film-purpose { inset-block-start: 65%; }
+}
 @media (prefers-reduced-motion: reduce) {
   .signature-film, .signature-film * { animation: none !important; }
   .signature-film-rail { opacity: 0; }
-}
-@media (max-width: 480px) {
-  .signature-film { inset-inline: 1rem; }
 }

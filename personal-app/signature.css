@@ -40,8 +40,13 @@
 }
 .aurora-root [data-signature-nav] {
   position: relative;
-  --signature-fill: color-mix(in srgb, var(--lifeos-elevated) 90%, transparent);
-  --signature-edge: color-mix(in srgb, var(--lifeos-border) 69%, transparent);
+  --signature-fill: var(--lifeos-surface-secondary);
+  --signature-edge: color-mix(in srgb, var(--lifeos-border) 48%, transparent);
+  --signature-light: color-mix(in srgb, var(--signature-glint) 45%, transparent);
+  box-shadow: none;
+}
+.aurora-root[data-glass="on"] [data-signature-nav]:not([aria-current="page"]) {
+  --signature-fill: color-mix(in srgb, var(--lifeos-surface-secondary) 76%, transparent);
 }
 .aurora-root :is([data-signature-nav][aria-current="page"], [data-lifeos-button][aria-pressed="true"]) {
   --signature-fill: var(--lifeos-selected);
@@ -112,6 +117,12 @@
 .aurora-root :is([role="tab"][aria-selected="true"], summary:hover) { color: var(--lifeos-accent); }
 .aurora-root .lifeos-empty-state { border-style: solid; box-shadow: inset 0 1px var(--signature-glint); }
 .aurora-root main { scrollbar-width: thin; scrollbar-color: var(--lifeos-border) transparent; }
+.aurora-root .lifeos-page-header { padding: clamp(1.1rem, 2.4vw, 1.85rem); }
+.aurora-root .lifeos-page-title { font-size: clamp(1.625rem, 3.2vw, 2.45rem); line-height: 1.12; letter-spacing: -.035em; }
+.aurora-root [data-widget] [data-lifeos-card] { padding: clamp(.9rem, 2vw, 1.35rem); }
+.aurora-root .signature-widget-header { border-bottom: 1px solid var(--lifeos-divider); padding-bottom: .6rem; }
+.aurora-root .signature-widget-header h2 { font-size: 1rem; }
+.aurora-root [data-personal-settings] .aurora-settings-links { padding-top: .65rem; border-top: 1px solid var(--lifeos-divider); }
 .aurora-root dialog[open] :is([data-lifeos-card], .lifeos-surface-panel) {
   border-color: color-mix(in srgb, var(--lifeos-border) 68%, var(--lifeos-accent));
 }

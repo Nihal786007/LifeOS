@@ -17,6 +17,8 @@ export function PersonalOpening({ ready, workspace }: { ready: boolean; workspac
   useEffect(() => {
     const interrupt = (event: Event) => {
       if (event.target instanceof Element && event.target.closest("[data-signature-film]")) return;
+      // Tab can reach Skip. If focus lands in the application, reveal that
+      // control at once rather than letting the stage cover its focus ring.
       if (event instanceof KeyboardEvent && (event.key === "Tab" || event.key === "Escape")) return;
       interacted.current = true;
       setFilm(undefined);
@@ -24,10 +26,12 @@ export function PersonalOpening({ ready, workspace }: { ready: boolean; workspac
     window.addEventListener("pointerdown", interrupt, true);
     window.addEventListener("click", interrupt, true);
     window.addEventListener("keydown", interrupt, true);
+    window.addEventListener("focusin", interrupt, true);
     return () => {
       window.removeEventListener("pointerdown", interrupt, true);
       window.removeEventListener("click", interrupt, true);
       window.removeEventListener("keydown", interrupt, true);
+      window.removeEventListener("focusin", interrupt, true);
     };
   }, []);
   useEffect(() => {

@@ -63,8 +63,11 @@ export async function proveFirstOpening({ evaluate, poll, screenshot }) {
   assert.equal(await evaluate(`(() => {
     const stage = document.querySelector("[data-signature-film]");
     const start = [...document.querySelectorAll("button")].find(button => button.textContent === "Start fresh");
+    const bounds = stage.getBoundingClientRect();
     return start && !start.closest("[inert]") && !document.querySelector("dialog[open]") &&
-      getComputedStyle(stage).pointerEvents === "none" && getComputedStyle(stage.querySelector("button")).pointerEvents === "auto";
+      bounds.x === 0 && bounds.y === 0 && bounds.width === innerWidth && bounds.height === innerHeight &&
+      stage.textContent.includes("Your Personal Operating System") && stage.textContent.includes("One step closer to what matters.") &&
+      document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.closest("[data-signature-film]") === stage;
   })()`), true);
   const timeline = await evaluate(`new Promise(resolve => {
     const stage = document.querySelector("[data-signature-film]");
@@ -121,9 +124,17 @@ export async function proveSignatureControls({ evaluate, poll, click, key, fill,
   await saved();
   await click("Replay opening");
   await poll(async () => assert.equal(await evaluate('document.querySelector("[data-signature-film]")?.dataset.signatureFilm'), "full"));
-  await delay(2350);
+  await delay(4050);
   await screenshot("signature-opening-identity");
   await key("Escape");
+  await viewport(390, 844);
+  await click("Replay opening");
+  await poll(async () => assert.equal(await evaluate('document.querySelector("[data-signature-film]")?.dataset.signatureFilm'), "full"));
+  assert.equal(await evaluate('document.querySelector("[data-signature-film]").getBoundingClientRect().width'), 390);
+  await delay(4050);
+  await screenshot("signature-opening-mobile");
+  await click("Skip opening");
+  await viewport(1366);
   await click("Dashboard");
 }
 

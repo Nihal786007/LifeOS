@@ -6,4 +6,4 @@ export function chooseOpening(choice: OpeningChoice, first: boolean, reduced: bo
   if (reduced || choice === "off") return null;
   return choice === "automatic" ? first ? "full" : "short" : choice;
 }
-export const openingDuration: Record<OpeningSequence, number> = { full: 4200, short: 1050, still: 1600 };
+export const openingDuration: Record<OpeningSequence, number> = { full: 6000, short: 1250, still: 2000 };

@@ -70,7 +70,8 @@ function LocalPreferences({ recovery }: { recovery?: ReactNode }) {
       <p className="lifeos-page-description">Your workspace lives in this browser. Keep a protected backup to recover it on another device.</p>
       <nav className="aurora-settings-links mt-4 flex flex-wrap gap-2" aria-label="Settings sections">
         <a href="#personal-profile">Profile</a><a href="#personal-appearance">Appearance</a>
-        <a href="#personal-recovery">Backup and recovery</a><a href="#personal-installation">Updates</a>
+        <a href="#personal-privacy">Privacy and accessibility</a>
+        <a href="#personal-recovery">Backup and recovery</a><a href="#personal-installation">Installation and updates</a>
       </nav>
     </header>
     <Card>
@@ -83,6 +84,12 @@ function LocalPreferences({ recovery }: { recovery?: ReactNode }) {
       {status && <p role={failure ? "alert" : "status"} className="mt-3">{status}</p>}
     </Card>
     <AppearanceStudio />
+    <Card>
+      <h2 id="personal-privacy" className="text-xl font-bold">Privacy and accessibility</h2>
+      <p className="mt-2 text-sm text-lifeos-text-secondary">Your workspace stays in this browser. Connected dashboard widgets ask before using their external sources.</p>
+      <p className="mt-2 text-sm text-lifeos-text-secondary">Use Appearance to reduce motion, turn off the opening, or restore solid surfaces for readability.</p>
+      <a className="mt-3 inline-block text-lifeos-accent underline" href="#personal-appearance">Open appearance controls</a>
+    </Card>
     {recovery}
   </div>;
 }

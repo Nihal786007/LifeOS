@@ -30,17 +30,26 @@ export default function OpeningFilm({ sequence, onFinish }: { sequence: OpeningS
       window.clearTimeout(timer);
     };
   }, [sequence]);
-  return <aside ref={stage} className="signature-film" data-signature-film={sequence} aria-label="LifeOS opening">
+  return <aside ref={stage} className="signature-film" data-signature-film={sequence} aria-label="LifeOS opening"
+    onClick={() => dismissFilm.current()}>
     <div className="signature-film-art" aria-hidden="true">
       <div className="signature-film-pulse" />
       <div className="signature-film-orbit" />
       <div className="signature-film-rail signature-film-rail-leading" />
       <div className="signature-film-rail signature-film-rail-trailing" />
+      <div className="signature-film-horizon" />
       <div className="signature-film-identity">
-        <img src="/personal/icon-192.png" width="88" height="88" alt="" draggable={false} />
+        <img src="/personal/icon-192.png" width="96" height="96" alt="" draggable={false} />
         <span>LifeOS</span>
       </div>
     </div>
-    <button type="button" className="signature-film-skip" onClick={() => dismissFilm.current()}>Skip opening</button>
+    <div className="signature-film-purpose">
+      <p>Your Personal Operating System</p>
+      <p>One step closer to what matters.</p>
+    </div>
+    <button type="button" className="signature-film-skip" onClick={event => {
+      event.stopPropagation();
+      dismissFilm.current();
+    }}>Skip opening</button>
   </aside>;
 }

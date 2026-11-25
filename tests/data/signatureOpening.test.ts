@@ -8,7 +8,7 @@ import { indexedFixture } from "./localIndexedDBFixtures.ts";
 test("Signature automatic startup uses a full opening first and a shorter repeat", () => {
   assert.equal(chooseOpening("automatic", true, false), "full");
   assert.equal(chooseOpening("automatic", false, false), "short");
-  assert.ok(openingDuration.full >= 3000 && openingDuration.full <= 5000);
+  assert.ok(openingDuration.full >= 5000 && openingDuration.full <= 7000);
   assert.ok(openingDuration.short < openingDuration.full);
 });
 

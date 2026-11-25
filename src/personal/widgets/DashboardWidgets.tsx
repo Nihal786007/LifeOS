@@ -34,7 +34,7 @@ export default function DashboardWidgets({ widgets, workspace, orchestrator, nav
       return <section data-widget={widget.type} data-widget-size={widget.size} key={widget.id} className="min-w-0"
         aria-labelledby={`widget-${widget.id}`}>
         <Card className="h-full">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="signature-widget-header mb-3 flex flex-wrap items-center justify-between gap-2">
             <h2 className="flex items-center gap-2 text-lg font-bold" id={`widget-${widget.id}`}>
               {widget.type === "atlas" && <AtlasSignal compact state={recommendation ? "available" : "ready"} />}{entry.name}
             </h2>
