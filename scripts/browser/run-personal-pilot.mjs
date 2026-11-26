@@ -9,7 +9,7 @@ import { basename, dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { containsBundleExposure } from "../ci/security-check.mjs";
 import { runNexusPilot } from "./nexus-pilot.mjs";
-import { prepareHorizonFixtures, runHorizonPilot } from "./horizon-pilot.mjs";
+import { deferNextBackupRead, prepareHorizonFixtures, runHorizonPilot, runRecoveryCycles } from "./horizon-pilot.mjs";
 import { runPrimePilot } from "./prime-pilot.mjs";
 import { runEvolutionPilot } from "./evolution-pilot.mjs";
 import { proveFirstOpening, proveRepeatOpening, proveSignatureControls, proveSignatureInteractions, signatureRecorder } from "./signature-pilot.mjs";
@@ -18,19 +18,23 @@ import { proveEchoEmpty, proveEchoPopulated, proveNativeEcho, proveScheduledEcho
 const executable = process.argv[2];
 const screenshots = process.argv.slice(3).find(arg => !arg.startsWith("--"));
 const signature = process.argv.includes("--signature");
+const motionMatrix = process.argv.includes("--motion-matrix");
 const echo = process.argv.includes("--echo");
 const echoAuto = process.argv.includes("--echo-auto");
 const echoNative = process.argv.includes("--echo-native");
 const echoNativeWindow = process.argv.includes("--echo-native-window");
 if (echoNativeWindow && !echoNative) throw Error("Windowed speech verification requires the native ECHO check");
 if ((echo && echoAuto) || ((echo || echoAuto) && echoNative)) throw Error("Choose one speech verification mode");
-if (signature && !screenshots) throw Error("Pass an evidence directory for Signature motion recordings");
-const recorder = signature ? signatureRecorder(screenshots) : null;
+if ((signature || motionMatrix) && !screenshots) throw Error("Pass an evidence directory for Signature motion recordings");
+const recorder = signature || motionMatrix ? signatureRecorder(screenshots) : null;
 const openingOff = process.argv.includes("--opening-off");
 const horizonLive = process.argv.includes("--horizon-live");
 const horizonFixtures = process.argv.includes("--horizon");
 const horizon = horizonLive || horizonFixtures;
-const recoveryCycles = Number(process.argv.find(arg => /^--recovery-cycles=[1-9]$/.test(arg))?.split("=")[1] ?? 1);
+const recoveryCycles = Number(process.argv.find(arg => /^--recovery-cycles=[1-9][0-9]?$/.test(arg))?.split("=")[1] ?? 1);
+const recoveryOnly = process.argv.includes("--recovery-only");
+const recoveryFixture = process.argv.find(arg => arg.startsWith("--recovery-fixture="))?.slice(19);
+if (recoveryOnly && (!recoveryFixture || horizonFixtures || horizonLive)) throw Error("Recovery stress requires an explicit synthetic archive and no live provider fixtures");
 const retainedHorizonFixture = process.argv.includes("--retain-synthetic-recovery-fixture") ? screenshots : undefined;
 if (process.argv.includes("--retain-synthetic-recovery-fixture") && (!horizonFixtures || !retainedHorizonFixture)) {
   throw Error("Retaining a synthetic backup requires the controlled Horizon run and an evidence directory");
@@ -664,7 +668,138 @@ try {
     console.log("PASS packaged ATLAS typed briefing with speech and microphone fenced despite saved opt-ins");
   }
   if (echo) await proveEchoEmpty({ evaluate, poll, click, see, key, fill, screenshot, viewport, inventory, selector });
-  if (echoAuto) {
+  if (recoveryOnly) {
+    await click("Settings");
+    await selectBackup(recoveryFixture);
+    await fill('input[autocomplete="off"][type="password"]', "Synthetic Horizon archive only");
+    await click("Inspect backup");
+    await see("Restored workspace verified");
+    await click("Open restored workspace");
+    await see("Capture inbox");
+    const backupDir = join(profile, "sentinel-recovery");
+    await mkdir(backupDir);
+    await runRecoveryCycles({ click, see, fill, evaluate, poll, selector, inventory, backupDir, selectBackup,
+      selectDownloadDirectory, waitForBackupDownload, recoveryCycles, recoveryOnly });
+    const source = await selector();
+    const sourceRows = await inventory(source.active);
+    await click("Settings");
+    await selectBackup(recoveryFixture);
+    await fill('input[autocomplete="off"][type="password"]', "Synthetic Horizon archive only");
+    await evaluate(deferNextBackupRead);
+    await evaluate('document.querySelector(\'input[type="file"][accept*=".lifeos"]\').dataset.sentinelRetired = ""');
+    await click("Inspect backup");
+    await see("Checking the selected backup…");
+    const originalTab = targetId;
+    const secondTab = (await browser.send("Target.createTarget", { url: "about:blank" })).targetId;
+    await attach(secondTab);
+    await page.send("Page.navigate", { url: manifestId });
+    await see("Capture inbox");
+    await click("Settings");
+    await click("Return to previous workspace");
+    await click("Confirm return");
+    await poll(async () => assert.equal((await selector()).active, source.previous));
+    await attach(originalTab);
+    await poll(async () => assert.equal(await evaluate('Boolean(document.querySelector("[data-sentinel-retired]"))'), false));
+    await evaluate("window.sentinelFinishRead()");
+    assert.equal(await evaluate('document.body.innerText.includes("Restored workspace verified")'), false);
+    assert.equal((await selector()).active, source.previous);
+    await click("Settings");
+    await click("Return to previous workspace");
+    await click("Confirm return");
+    await poll(async () => assert.equal((await selector()).active, source.active));
+    assert.deepEqual(await inventory(source.active), sourceRows);
+    await browser.send("Target.closeTarget", { targetId: secondTab });
+    console.log("PASS delayed inspection retired after another window changed the active workspace");
+    assert.deepEqual(outside, []);
+    assert.deepEqual(exceptions, []);
+    console.log("PASS isolated recovery stress with no external requests or browser exceptions");
+  } else if (motionMatrix) {
+    await click("Settings");
+    const openingPicker = 'select:has(option[value="automatic"])';
+    const cases = [
+      { name: "no-glass", mode: "full" },
+      { name: "no-glass-repeat", mode: "full" },
+      { name: "bright-high-glass", mode: "full", photo: "bright", opacity: 86 },
+      { name: "busy-low-glass", mode: "full", photo: "busy", opacity: 66 },
+      { name: "busy-low-glass-recorded", mode: "full", recorded: true },
+      { name: "busy-short", mode: "short" },
+      { name: "busy-short-repeat", mode: "short" },
+      { name: "busy-reduced", mode: "short", reduced: true },
+    ];
+    for (const entry of cases) {
+      if (entry.photo) {
+        const image = await evaluate(`(() => {
+          const canvas = document.createElement("canvas"); canvas.width = 1366; canvas.height = 768;
+          const ctx = canvas.getContext("2d");
+          ctx.fillStyle = "#fff0b3"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+          if (${JSON.stringify(entry.photo)} === "busy") {
+            for (let y = 0; y < canvas.height; y += 24) for (let x = 0; x < canvas.width; x += 24) {
+              ctx.fillStyle = "hsl(" + ((x * 11 + y * 37) % 360) + " 90% 46%)";
+              ctx.fillRect(x, y, 24, 24);
+            }
+          }
+          return canvas.toDataURL("image/png").split(",")[1];
+        })()`);
+        const path = join(profile, "motion-" + entry.photo + ".png");
+        await writeFile(path, Buffer.from(image, "base64"), { flag: "wx" });
+        const priorImage = await evaluate('document.querySelector(".aurora-wallpaper img")?.currentSrc');
+        await selectFile(path, 'input[type="file"][accept^="image/"]');
+        await poll(async () => {
+          const image = await evaluate('(() => { const item = document.querySelector(".aurora-wallpaper img"); return [item?.currentSrc, item?.naturalWidth]; })()');
+          assert.notEqual(image[0], priorImage);
+          assert.equal(image[1], 1366);
+        });
+        await click("Wallpaper glass");
+        await evaluate('document.querySelector(".aurora-studio details").open = true');
+        await fill('input[aria-label="Card opacity"]', String(entry.opacity));
+        await fill('input[aria-label="Blur"]', "6");
+        await fill('input[aria-invalid][maxlength="7"]', "#9d3708");
+      }
+      await fill(openingPicker, entry.mode);
+      await page.send("Emulation.setEmulatedMedia", { features: entry.reduced ? [{ name: "prefers-reduced-motion", value: "reduce" }] : [] });
+      await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+      if (entry.recorded) await recorder.start(page, entry.name);
+      if (entry.mode === "short" && !entry.reduced) {
+        if (await evaluate("Boolean(" + match("Save appearance") + ")")) {
+          await click("Save appearance");
+          await see("Appearance saved on this browser.");
+        }
+        await page.send("Page.reload");
+        await poll(async () => assert.equal(await evaluate('document.querySelector("[data-signature-film]")?.dataset.signatureFilm'), "short"));
+      } else await click("Replay opening");
+      const mode = entry.reduced ? "still" : entry.mode;
+      const sample = await evaluate(`new Promise(resolve => {
+        let stage, previous, gaps = [], longTasks = [];
+        const observed = new PerformanceObserver(list => longTasks.push(...list.getEntries().map(t => Math.round(t.duration))));
+        observed.observe({ type:"longtask" });
+        const deadline = performance.now() + 9000;
+        function frame(now) {
+          stage ??= document.querySelector("[data-signature-film]");
+          if (stage && !stage.isConnected || now >= deadline) {
+            observed.disconnect();
+            const sorted = gaps.sort((a,b) => a-b);
+            resolve({ mode:stage?.dataset.signatureFilm, frames:sorted.length, p95:sorted[Math.floor(sorted.length*.95)], max:sorted.at(-1), longTasks });
+          } else if (stage && stage.dataset.signatureFilm === "still") {
+            observed.disconnect();
+            resolve({mode:"still", animations:stage.getAnimations({subtree:true}).length});
+          } else {
+            if (stage && previous !== undefined) gaps.push(now - previous);
+            if (stage) previous = now;
+            requestAnimationFrame(frame);
+          }
+        }
+        requestAnimationFrame(frame);
+      })`);
+      assert.equal(sample.mode, mode);
+      if (entry.reduced) { assert.equal(sample.animations, 0); await click("Skip opening"); }
+      else assert.ok(sample.frames >= 12);
+      if (entry.recorded) await recorder.finish(page);
+      console.log(JSON.stringify({ sentinelMotion: entry.name, ...sample }));
+      await click("Settings");
+    }
+    assert.deepEqual(outside, []);
+    assert.deepEqual(exceptions, []);
+  } else if (echoAuto) {
     await proveScheduledEcho({ evaluate, click, see, poll, reload: () => page.send("Page.reload") });
     assert.deepEqual(outside, []);
     assert.deepEqual(exceptions, []);
@@ -1410,7 +1545,7 @@ try {
       },
     };
     if (process.argv.includes("--nexus")) await runNexusPilot(pilot);
-    if (horizon) await runHorizonPilot({ ...pilot, live: false, recoveryCycles, retainedHorizonFixture });
+    if (horizon) await runHorizonPilot({ ...pilot, live: false, recoveryCycles, retainedHorizonFixture, recoveryOnly });
     if (prime) {
       await click("Cancel session");
       await see("Session cancelled.");

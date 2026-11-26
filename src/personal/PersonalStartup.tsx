@@ -128,7 +128,7 @@ export function PersonalStartup({ registry, workspaceView: WorkspaceView }: Prop
           <Button onClick={() => load(true)}>Start fresh</Button>
         </div>
         {switchingUi && <p role="status">Switching workspace…</p>}
-        <div inert={switchingUi}><PersonalRestore registry={registry} selection={view.result.selection} controls={controls} /></div>
+        <div inert={switchingUi}><PersonalRestore key={view.result.selection.revision} registry={registry} selection={view.result.selection} controls={controls} /></div>
       </>}
     </section>
   </main></>;

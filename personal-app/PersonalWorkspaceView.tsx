@@ -13,7 +13,7 @@ export function PersonalWorkspaceView({ registry, workspace, selected, controls,
     <PersonalApplication workspace={workspace} suspendVoice={switching} recovery={<>
       <div id="personal-recovery">
         <PersonalBackup workspace={workspace}>
-          <PersonalRestore registry={registry} selection={selected.selection} controls={controls} />
+          <PersonalRestore key={selected.selection.revision} registry={registry} selection={selected.selection} controls={controls} />
         </PersonalBackup>
       </div>
       <div id="personal-installation"><PersonalInstallationPanel /></div>
