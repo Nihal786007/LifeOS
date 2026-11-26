@@ -93,9 +93,15 @@ export async function proveNativeEcho({ evaluate, click, see, poll, screenshot, 
   await see("Save voice settings");
   await checkbox(evaluate, "Enable ATLAS Voice", true);
   await click("Save voice settings");
-  if (!capability.localVoiceCount) {
+  const playbackDisabled = await poll(async () => {
+    const disabled = await evaluate('[...document.querySelectorAll("button")].find(button => button.textContent.trim() === "Test voice")?.disabled');
+    assert.equal(typeof disabled, "boolean");
+    return disabled;
+  });
+  if (playbackDisabled) {
+    await see("This browser reports no usable on-device voice");
     await screenshot("native-voice-studio");
-    console.log("Native ECHO playback unavailable: no browser voice is explicitly local.");
+    console.log("Native ECHO playback unavailable: no matching local voice for the saved settings.");
     return;
   }
   await poll(async () => assert.equal(await evaluate(`(() => {

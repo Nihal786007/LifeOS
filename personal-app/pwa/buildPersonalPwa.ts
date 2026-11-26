@@ -3,13 +3,13 @@ import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 import type { Plugin } from "vite";
 import { LOCAL_SCHEMA_VERSION } from "../../src/data/local/localWorkspaceDatabase";
-import { PERSONAL_VERSION } from "./personalVersion";
+import { PERSONAL_RELEASE_NOTES, PERSONAL_VERSION } from "./personalVersion";
 
 const sha256 = (data: string | Uint8Array) => createHash("sha256").update(data).digest("hex");
 const readAsset = (fileName: string) => readFileSync(new URL(fileName, import.meta.url));
 const scope = "/personal/";
 
-export function buildPersonalPwa(): Plugin {
+export function buildPersonalPwa(channel: "local" | "stable" | "preview"): Plugin {
   return {
     name: "lifeos-personal-pwa",
     enforce: "post",
@@ -27,18 +27,20 @@ export function buildPersonalPwa(): Plugin {
           const source = readAsset("../pwa-assets/" + fileName);
           files[fileName] = sha256(source);
         }
-        const connector = readAsset("connector-frame.js").toString("utf8").replaceAll("\r\n", "\n");
+        const connectors = channel === "local";
+        const connector = connectors ? readAsset("connector-frame.js").toString("utf8").replaceAll("\r\n", "\n") : "";
         if (/<\/script/i.test(connector)) this.error("Invalid connector script");
         const scriptHash = createHash("sha256").update(connector).digest("base64");
         const frame = "<!doctype html><meta charset=utf-8><meta name=referrer content=no-referrer>" +
           '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'sha256-' + scriptHash +
-          '\'; connect-src https://api.open-meteo.com/v1/forecast https://www.nasa.gov/news-release/feed/ https://www.nasa.gov/feed/; ' +
+          (connectors ? '\'; connect-src https://api.open-meteo.com/v1/forecast https://www.nasa.gov/news-release/feed/ https://www.nasa.gov/feed/; ' :
+            '\'; connect-src \'none\'; ') +
           "base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'none'\">" +
           "<title>LifeOS public information connector</title><script>" + connector + "</script>";
         files["connector-frame.html"] = sha256(frame);
         this.emitFile({ type: "asset", fileName: "connector-frame.html", source: frame });
         const worker = readAsset("worker.js").toString("utf8");
-        const release = { scope, schema: LOCAL_SCHEMA_VERSION, version: PERSONAL_VERSION, files };
+        const release = { scope, schema: LOCAL_SCHEMA_VERSION, version: PERSONAL_VERSION, channel, notes: PERSONAL_RELEASE_NOTES, connectors, files };
         const id = sha256(JSON.stringify(release) + worker);
         this.emitFile({ type: "asset", fileName: "service-worker.js",
           source: `const RELEASE = ${JSON.stringify({ ...release, id })};\n${worker}` });

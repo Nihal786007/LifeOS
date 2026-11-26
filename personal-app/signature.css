@@ -16,7 +16,7 @@
   --signature-light: var(--signature-glint);
   border: 1px solid var(--signature-edge);
   background: var(--signature-fill);
-  background: linear-gradient(155deg, var(--signature-light), transparent 47%), var(--signature-fill);
+  background: linear-gradient(155deg, color-mix(in srgb, var(--signature-light) var(--aurora-glass-light, 100%), transparent), transparent 47%), var(--signature-fill);
   box-shadow: inset 0 1px var(--signature-glint), 0 2px 5px var(--signature-depth);
   transition: background-color var(--signature-control-speed), border-color var(--signature-control-speed),
     box-shadow var(--signature-control-speed), color var(--signature-control-speed),
@@ -32,6 +32,7 @@
   --signature-edge: color-mix(in srgb, var(--lifeos-danger) 78%, var(--lifeos-text));
   --signature-light: rgb(255 255 255 / 7%);
 }
+.aurora-root[data-custom-accent] [data-lifeos-button="primary"] { --signature-light: transparent; }
 .aurora-root [data-lifeos-button="ghost"] {
   --signature-fill: var(--lifeos-surface);
   --signature-edge: transparent;

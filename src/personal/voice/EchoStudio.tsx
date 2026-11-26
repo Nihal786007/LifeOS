@@ -16,9 +16,13 @@ export function EchoStudio({ settings, voices, save, status, test, stop, briefin
 }) {
   const [draft, setDraft] = useState(settings);
   const matching = voices.filter(voice => voice.language.toLowerCase().split("-")[0] === draft.language.toLowerCase().split("-")[0]);
+  const canSpeak = voices.some(voice => (!settings.voice || voice.id === settings.voice) &&
+    voice.language.toLowerCase().split("-")[0] === settings.language.toLowerCase().split("-")[0]);
+  const playbackDisabled = !settings.enabled || settings.muted || !canSpeak;
   return <Card className="space-y-4">
     <h2 id="personal-voice" className="text-xl font-bold">ATLAS Voice</h2>
     <p className="text-sm text-lifeos-text-secondary">Voice uses on-device capabilities. Briefings can be read silently. Device voice settings stay outside workspace backups.</p>
+    {!canSpeak && <p className="text-sm text-lifeos-text-secondary">This browser reports no usable on-device voice for your saved settings. You can still read briefings and type commands.</p>}
     <form className="space-y-4" onSubmit={event => { event.preventDefault(); save(draft); }}>
       <div className="grid gap-3 sm:grid-cols-2">
         {toggles.map(([key, label]) => <label className="flex items-center gap-2" key={key}>
@@ -62,7 +66,7 @@ export function EchoStudio({ settings, voices, save, status, test, stop, briefin
       <Button type="submit">Save voice settings</Button>
     </form>
     <div className="flex flex-wrap gap-2">
-      <Button variant="secondary" disabled={!settings.enabled || settings.muted} onClick={test}>Test voice</Button>
+      <Button variant="secondary" disabled={playbackDisabled} onClick={test}>Test voice</Button>
       <Button variant="secondary" onClick={briefing}>Replay briefing</Button>
       <Button variant="secondary" aria-pressed={settings.muted}
         onClick={() => save({ ...settings, muted: !settings.muted })}>{settings.muted ? "Unmute voice" : "Mute voice"}</Button>
@@ -71,7 +75,7 @@ export function EchoStudio({ settings, voices, save, status, test, stop, briefin
     <p className="text-sm" role="status">{status}</p>
     {response && <section aria-label="ATLAS response" className="space-y-2">
       <p role="status" className="text-sm text-lifeos-text-secondary">{response}</p>
-      <Button variant="secondary" disabled={!settings.enabled || settings.muted} onClick={listen}>Listen to response</Button>
+      <Button variant="secondary" disabled={playbackDisabled} onClick={listen}>Listen to response</Button>
     </section>}
   </Card>;
 }

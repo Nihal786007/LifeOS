@@ -24,12 +24,15 @@ export interface PersonalAppearance {
   light: Backdrop;
   dark: Backdrop;
   accent: Accent;
+  customAccent?: string;
   density: "comfortable" | "compact";
   motion: "system" | "reduced";
   opening: OpeningChoice;
   glass: boolean;
   opacity: number;
   sidebarOpacity: number;
+  buttonGlass: number;
+  surfaceTint: number;
 }
 
 export const MAX_PHOTO_BYTES = 3 * 1024 * 1024;
@@ -44,8 +47,9 @@ export function defaultBackdrop(palette: Palette): Backdrop {
 }
 
 export function defaultAppearance(): PersonalAppearance {
-  return { light: defaultBackdrop("light"), dark: defaultBackdrop("dark"), accent: "ocean",
-    density: "comfortable", motion: "system", opening: "automatic", glass: false, opacity: 100, sidebarOpacity: 100 };
+  return { light: defaultBackdrop("light"), dark: defaultBackdrop("dark"), accent: "ocean", customAccent: undefined,
+    density: "comfortable", motion: "system", opening: "automatic", glass: false, opacity: 100, sidebarOpacity: 100,
+    buttonGlass: 50, surfaceTint: 0 };
 }
 
 export function wallpaperGlass(appearance: PersonalAppearance, palette: Palette): PersonalAppearance {
@@ -58,6 +62,7 @@ const object = (value: unknown): Record<string, unknown> =>
 const number = (value: unknown, min: number, max: number, fallback: number) =>
   typeof value === "number" && Number.isFinite(value) ? Math.max(min, Math.min(max, Math.round(value))) : fallback;
 const color = (value: unknown, fallback: string) => typeof value === "string" && /^#[a-f0-9]{6}$/i.test(value) ? value : fallback;
+export const hexAccent = (value: unknown) => color(value, "").toLowerCase() || undefined;
 
 function backdrop(value: unknown, tone: Palette): Backdrop {
   const input = object(value), fallback = defaultBackdrop(tone);
@@ -73,17 +78,42 @@ function backdrop(value: unknown, tone: Palette): Backdrop {
 export function normalizeAppearance(value: unknown): PersonalAppearance {
   const input = object(value);
   return { light: backdrop(input.light, "light"), dark: backdrop(input.dark, "dark"),
-    accent: accents.find(choice => input.accent === choice) ?? "ocean", density: input.density === "compact" ? "compact" : "comfortable",
+    accent: accents.find(choice => input.accent === choice) ?? "ocean", customAccent: hexAccent(input.customAccent),
+    density: input.density === "compact" ? "compact" : "comfortable",
     motion: input.motion === "reduced" ? "reduced" : "system", glass: input.glass === true,
     opening: openingChoices.find(choice => input.opening === choice) ?? "automatic",
     opacity: number(input.opacity, MIN_GLASS_OPACITY, 100, 100),
-    sidebarOpacity: number(input.sidebarOpacity, MIN_GLASS_OPACITY, 100, 100) };
+    sidebarOpacity: number(input.sidebarOpacity, MIN_GLASS_OPACITY, 100, 100),
+    buttonGlass: number(input.buttonGlass, 0, 100, 50), surfaceTint: number(input.surfaceTint, 0, 100, 0) };
 }
 
 export const accentColors: Record<Palette, Record<Accent, string>> = {
   dark: { ocean: "#79c4db", violet: "#c1b0f5", jade: "#82d2b3", amber: "#edc287" },
   light: { ocean: "#0e536a", violet: "#533883", jade: "#1a5b45", amber: "#6b421c" },
 };
+
+const rgb = (hex: string) => [1, 3, 5].map(offset => Number.parseInt(hex.slice(offset, offset + 2), 16));
+const luminance = (hex: string) => rgb(hex).reduce((sum, channel, index) => {
+  const value = channel / 255;
+  const linear = value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4;
+  return sum + linear * [.2126, .7152, .0722][index];
+}, 0);
+export function accentContrast(a: string, b: string) {
+  const [one, two] = [luminance(a), luminance(b)].sort((left, right) => right - left);
+  return (one + .05) / (two + .05);
+}
+
+export function readableAccent(requested: string, palette: Palette) {
+  const background = palette === "dark" ? "#4a5059" : "#c4c9d2";
+  const target = palette === "dark" ? 255 : 0;
+  const original = rgb(requested);
+  let value = requested;
+  for (let step = 1; step <= 100 && accentContrast(value, background) < 4.5; step++) {
+    value = "#" + original.map(channel => Math.round(channel + (target - channel) * step / 100).toString(16).padStart(2, "0")).join("");
+  }
+  const foreground = accentContrast(value, "#000000") >= accentContrast(value, "#ffffff") ? "#000000" : "#ffffff";
+  return { value, foreground, adjusted: value !== requested };
+}
 
 const presets: Record<Palette, Record<"aurora" | "dusk" | "paper", string>> = {
   dark: {

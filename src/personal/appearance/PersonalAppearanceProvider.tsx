@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useTheme } from "../../theme/themeContext";
 import { AppearanceContext } from "./appearanceContext";
-import { accentColors, background, defaultAppearance, normalizeAppearance, scrimOpacity } from "./appearancePreferences";
+import { accentColors, background, defaultAppearance, normalizeAppearance, readableAccent, scrimOpacity } from "./appearancePreferences";
 import { readOrSaveAppearance, type AppearanceSnapshot } from "./appearanceStorage";
 
 export function PersonalAppearanceProvider({ children }: { children: ReactNode }) {
@@ -50,9 +50,12 @@ export function PersonalAppearanceProvider({ children }: { children: ReactNode }
     } finally { setBusy(false); operation.current = false; }
   }
 
-  const style = { "--lifeos-accent": accentColors[resolvedTheme][draft.accent],
-    "--lifeos-focus": accentColors[resolvedTheme][draft.accent], "--aurora-opacity": draft.opacity + "%",
-    "--aurora-sidebar-opacity": draft.sidebarOpacity + "%" } as CSSProperties;
+  const custom = draft.customAccent ? readableAccent(draft.customAccent, resolvedTheme) : undefined;
+  const accent = custom?.value ?? accentColors[resolvedTheme][draft.accent];
+  const style = { "--lifeos-accent": accent, "--lifeos-focus": accent, "--aurora-opacity": draft.opacity + "%",
+    "--lifeos-accent-foreground": custom?.foreground, "--aurora-sidebar-opacity": draft.sidebarOpacity + "%",
+    "--aurora-glass-light": draft.buttonGlass + "%", "--aurora-tint": draft.surfaceTint * .07 + "%",
+  } as CSSProperties;
   const position = `${active.x}% ${active.y}%`;
   return <AppearanceContext.Provider value={{
     draft, setDraft: value => { if (!operation.current) { changeDraft(normalizeAppearance(value)); setMessage(""); setFailed(false); } },
@@ -63,7 +66,7 @@ export function PersonalAppearanceProvider({ children }: { children: ReactNode }
     save: () => void persist(),
   }}>
     <div className="aurora-root" data-density={draft.density} data-motion={draft.motion}
-      data-glass={draft.glass ? "on" : "off"} data-scene={active.scene} style={style}>
+      data-glass={draft.glass ? "on" : "off"} data-scene={active.scene} data-custom-accent={custom ? "" : undefined} style={style}>
       <div className="aurora-wallpaper" aria-hidden="true" style={{ background: background(active, resolvedTheme) }}>
         {photo && <img ref={picture} alt="" draggable={false} style={{ objectFit: active.fit,
           objectPosition: position, transformOrigin: position, transform: `scale(${active.scale / 100})`,

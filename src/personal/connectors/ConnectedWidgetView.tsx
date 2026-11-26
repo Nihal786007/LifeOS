@@ -23,6 +23,9 @@ const dateTime = (value: number | string) => new Intl.DateTimeFormat(undefined, 
   .format(new Date(value));
 
 export default function ConnectedWidgetView({ widget, workspace, now, navigation }: WidgetViewProps) {
+  if ((import.meta.env?.PERSONAL_RELEASE_CHANNEL ?? "local") !== "local") {
+    return isConnected(widget) ? <p className="text-sm text-lifeos-text-secondary">External information sources are paused for this release channel.</p> : null;
+  }
   return isConnected(widget) ? <Connection key={widgetSourceKey(widget)} source={widget} database={workspace.database}
     now={now} setConnection={navigation.setConnection} /> : null;
 }

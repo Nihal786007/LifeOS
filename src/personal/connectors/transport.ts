@@ -4,6 +4,8 @@ export type ConnectorFailure = "limited" | "unavailable" | "invalid" | "timeout"
 export type ConnectorResult = { status: "ok"; information: ExternalInformation } |
   { status: ConnectorFailure; retryAfterMs: number };
 
+export const publicInformationEnabled = (import.meta.env?.PERSONAL_RELEASE_CHANNEL ?? "local") === "local";
+
 function resultFor(reply: unknown, request: ConnectorRequest): ConnectorResult {
   if (connectorObject(reply)) {
     if (reply.status === "ok") {
@@ -52,6 +54,7 @@ const pending = new Map<string, Pending>();
 /** Dedupe for the same source in a workspace window. The frame is removed when its last observer leaves. */
 export function requestPublicInformation(owner: string, request: ConnectorRequest, signal: AbortSignal) {
   if (signal.aborted) return Promise.reject<ConnectorResult>(signal.reason);
+  if (!publicInformationEnabled) return Promise.resolve<ConnectorResult>({ status: "unavailable", retryAfterMs: 0 });
   const key = owner + "|" + connectorKey(request);
   let entry = pending.get(key);
   if (!entry) {

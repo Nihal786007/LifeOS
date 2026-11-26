@@ -10,6 +10,8 @@ const resources = Object.entries(RELEASE.files).map(([path, hash]) => ({
 }));
 const allowed = new Map(resources.map(resource => [resource.url, resource]));
 const shell = new URL("index.html", app).href;
+const releaseChannel = RELEASE.channel ?? "local";
+const channelMarker = new URL(".lifeos-channel", app).href;
 
 async function complete(cache) {
   for (const { url } of resources) if (!(await cache.match(url))) return false;
@@ -41,6 +43,10 @@ async function requireCompatibleSchema() {
   for (const name of await caches.keys()) {
     const prior = shellCache.exec(name);
     if (prior && Number(prior[1]) !== RELEASE.schema) throw Error("LifeOS updates require a compatible shell.");
+    if (prior && name !== cacheName) {
+      const marker = await (await caches.open(name)).match(channelMarker);
+      if ((marker ? await marker.text() : "local") !== releaseChannel) throw Error("LifeOS channels must use separate origins.");
+    }
   }
 }
 
@@ -52,6 +58,7 @@ async function install() {
     for (const resource of resources) await cache.put(resource.url, await download(resource));
     if (!(await complete(cache))) throw Error("LifeOS is missing an offline file.");
     await requireCompatibleSchema();
+    if (releaseChannel !== "local") await cache.put(channelMarker, new Response(releaseChannel));
   } catch (error) {
     await caches.delete(cacheName);
     throw error;
@@ -108,6 +115,7 @@ self.addEventListener("message", event => {
       typeof event.source.url !== "string" || !event.source.url.startsWith(app.href)) return;
   event.waitUntil((async () => {
     const ready = (await caches.has(cacheName)) && await complete(await caches.open(cacheName));
-    port.postMessage({ ready, id: RELEASE.id, version: RELEASE.version });
+    port.postMessage({ ready, id: RELEASE.id, version: RELEASE.version, channel: releaseChannel,
+      schema: RELEASE.schema, notes: RELEASE.notes ?? [] });
   })().catch(() => port.postMessage({ ready: false })));
 });

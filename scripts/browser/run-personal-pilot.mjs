@@ -36,6 +36,7 @@ const offset = ((6 - new Date().getUTCHours() + 36) % 24) - 12;
 const primeZone = !offset ? "UTC" : "Etc/GMT" + (offset > 0 ? "-" : "+") + Math.abs(offset);
 const startupSamples = Number(process.argv.find(arg => /^--startup=[1-9]\d?$/.test(arg))?.split("=")[1] ?? 0);
 const build = process.argv.find(arg => arg.startsWith("--build="))?.slice(8) ?? "dist-personal";
+const rehearseMigration = process.argv.includes("--migration");
 if (horizonLive && horizonFixtures) throw Error("Choose live or fixture verification");
 if (startupSamples && horizon) throw Error("Startup measurements use the unmodified offline shell");
 const portArgument = process.argv.find(arg => /^--port=\d{4,5}$/.test(arg));
@@ -60,13 +61,14 @@ for (const name of await readdir(join(build, "assets"))) {
   assets.set(base + "assets/" + name, bytes);
 }
 if (horizonFixtures) prepareHorizonFixtures(assets, base);
-const server = createServer((req, res) => {
+const serveArtifacts = (req, res) => {
   if (!assets.has(req.url)) { res.writeHead(404).end(); return; }
   res.setHeader("Content-Type", req.url.endsWith(".js") ? "application/javascript" :
     req.url.endsWith(".css") ? "text/css" : req.url.endsWith(".png") ? "image/png" :
       req.url.endsWith(".webmanifest") ? "application/manifest+json" : req.url.endsWith(".json") ? "application/json" : "text/html");
   res.end(assets.get(req.url));
-});
+};
+const server = createServer(serveArtifacts);
 function startServer() {
   return new Promise((resolve, reject) => {
     server.once("error", reject);
@@ -186,7 +188,7 @@ const exceptions = [];
 const contentPolicyViolations = [];
 const cacheResponses = new Set();
 let newWindowRequest;
-async function attach(id) {
+async function attach(id, expectedOrigin = origin) {
   page?.close();
   targetId = id;
   const target = await poll(async () => {
@@ -199,7 +201,7 @@ async function attach(id) {
     if (message.method === "Page.windowOpen") newWindowRequest = message.params;
     if (message.method === "Network.requestWillBeSent") {
       const url = message.params.request.url;
-      if (!url.startsWith(origin + "/") && !url.startsWith("blob:" + origin + "/") &&
+      if (!url.startsWith(expectedOrigin + "/") && !url.startsWith("blob:" + expectedOrigin + "/") &&
           url !== "about:blank" && !url.startsWith("data:")) outside.push(new URL(url).protocol + new URL(url).origin);
     }
     if (message.method === "Runtime.exceptionThrown") exceptions.push(message.params.exceptionDetails.text);
@@ -365,6 +367,7 @@ try {
       getComputedStyle(layer).pointerEvents === "none" && layer.nextElementSibling?.contains(document.querySelector("main")) &&
       layer.querySelector("img")?.naturalWidth === 1400;
   })()`), "decoded wallpaper behind the current page"));
+  let portableAppearance;
   async function appearancePilot() {
     if (!await evaluate('Boolean(document.querySelector(".aurora-root"))')) return;
     async function center(label) {
@@ -511,8 +514,48 @@ try {
     assert.equal(saved.accent, "violet");
     assert.deepEqual([saved.scale, saved.x, saved.blur, saved.brightness, saved.opacity, saved.sidebarOpacity], [125, 31, 2, 85, 72, 69]);
     assert.ok(saved.photoBytes > 0 && saved.photoBytes <= 3 * 1024 * 1024);
+    if (releaseManifest.channel) {
+      const accent = () => evaluate('getComputedStyle(document.querySelector(".aurora-root")).getPropertyValue("--lifeos-accent").trim()');
+      const originalAccent = await accent();
+      const hex = 'input[aria-invalid][maxlength="7"]';
+      await fill(hex, "#ff1400");
+      await poll(async () => assert.notEqual(await accent(), originalAccent));
+      await click("Light");
+      await screenshot("ascend-custom-accent-light");
+      await click("Dark");
+      await screenshot("ascend-custom-accent-dark");
+      await fill(hex, "#xyzxyz");
+      await poll(async () => assert.equal(await evaluate('[...document.querySelectorAll(".aurora-studio button")].find(button => button.textContent.trim() === "Save appearance")?.disabled'), true));
+      await fill(hex, "#ff1400");
+      await evaluate('document.querySelector(".aurora-studio details").open = true');
+      await fill('input[aria-label="Button glass intensity"]', "100");
+      await fill('input[aria-label="Surface tint intensity"]', "80");
+      await poll(async () => assert.equal(await evaluate('document.querySelector(".aurora-root").style.getPropertyValue("--aurora-glass-light")'), "100%"));
+      await browser.send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: downloads });
+      await click("Export appearance profile");
+      const profilePath = await poll(async () => {
+        const names = (await readdir(downloads)).filter(name => name.endsWith(".json"));
+        assert.equal(names.length, 1);
+        const path = join(downloads, names[0]);
+        const document = JSON.parse(await readFile(path, "utf8"));
+        assert.equal(document.format, "lifeos-appearance");
+        return path;
+      });
+      portableAppearance = profilePath;
+      await click("Discard preview");
+      assert.equal(await accent(), originalAccent);
+      await selectFile(profilePath, 'input[type="file"][accept^=".json"]');
+      await see("Profile loaded into preview.");
+      await verifyWallpaperLayer();
+      assert.notEqual(await accent(), originalAccent);
+      assert.deepEqual(await savedAppearance(), saved);
+      await screenshot("ascend-profile-preview");
+      await click("Discard preview");
+      assert.equal(await accent(), originalAccent);
+      console.log("PASS custom contrast-protected accent, validation, glass controls and portable wallpaper preview without saving");
+    }
     await click("Check for update");
-    await see("This installation is up to date.");
+    await see(releaseManifest.channel ? "No compatible update is waiting." : "This installation is up to date.");
     for (const button of ["Remove wallpaper", "Reset wallpaper"]) {
       await click(button);
       await poll(async () => assert.equal(await evaluate('Boolean(document.querySelector(".aurora-wallpaper img"))'), false));
@@ -899,17 +942,20 @@ try {
     await see("50 min reserved");
     assert.ok(!(await evaluate("document.body.innerText")).includes("Temporary plan"));
   }
-  for (const domain of ["life-goals", "monthly-outcomes", "weekly-focuses", "tasks", "habit-definitions", "execution-history", "profiles"]) {
-    const records = rows => rows.filter(row => row.collection === domain).sort((a, b) => a.value.order - b.value.order).map(row => {
-      if (domain !== "profiles") return row.value.record;
-      const preferences = { ...row.value.record };
-      delete preferences.xp;
-      delete preferences.level;
-      return preferences;
-    });
-    assert.ok(records(archiveSource).length > 0, domain);
-    assert.deepEqual(records(restoredRows), records(archiveSource), domain);
+  function verifyRestoredRecords(rows) {
+    for (const domain of ["life-goals", "monthly-outcomes", "weekly-focuses", "tasks", "habit-definitions", "execution-history", "profiles"]) {
+      const records = rows => rows.filter(row => row.collection === domain).sort((a, b) => a.value.order - b.value.order).map(row => {
+        if (domain !== "profiles") return row.value.record;
+        const preferences = { ...row.value.record };
+        delete preferences.xp;
+        delete preferences.level;
+        return preferences;
+      });
+      assert.ok(records(archiveSource).length > 0, domain);
+      assert.deepEqual(records(rows), records(archiveSource), domain);
+    }
   }
+  verifyRestoredRecords(restoredRows);
   await click("Settings");
   await click("Return to previous workspace");
   await click("Confirm return");
@@ -923,6 +969,60 @@ try {
     await verifyWallpaperLayer();
   }
   console.log("PASS derived XP, protected download, incorrect password rejection, verified candidate, activation, reload and exact original preservation");
+  if (rehearseMigration) {
+    assert.ok(portableAppearance);
+    const separateOrigin = createServer(serveArtifacts);
+    await new Promise((resolve, reject) => {
+      separateOrigin.once("error", reject);
+      separateOrigin.listen(0, "127.0.0.1", resolve);
+    });
+    const originalTarget = targetId;
+    let destinationTarget;
+    try {
+      const url = "http://127.0.0.1:" + separateOrigin.address().port + base;
+      destinationTarget = (await browser.send("Target.createTarget", { url: "about:blank" })).targetId;
+      await attach(destinationTarget, new URL(url).origin);
+      await page.send("Page.navigate", { url });
+      await see("Welcome to LifeOS");
+      await click("Start fresh");
+      await see("Capture inbox");
+      const empty = await selector();
+      assert.notEqual(empty.active, original.active);
+      assert.ok(!(await inventory(empty.active)).some(row => row.collection === "captures" || row.collection === "tasks"));
+      assert.equal(await savedAppearance(), undefined);
+      await click("Settings");
+      await selectBackup(backupPath);
+      await fill('input[autocomplete="off"][type="password"]', password);
+      await click("Inspect backup");
+      await see("Restored workspace verified");
+      assert.deepEqual(await selector(), empty);
+      await click("Open restored workspace");
+      await see("Capture inbox");
+      verifyRestoredRecords(await inventory((await selector()).active));
+      await click("Settings");
+      await selectFile(portableAppearance, 'input[type="file"][accept^=".json"]');
+      await see("Profile loaded into preview.");
+      await click("Dark");
+      await click("Save appearance");
+      await see("Appearance saved on this browser.");
+      const imported = await savedAppearance();
+      assert.deepEqual(imported.photoDigest, appearance.photoDigest);
+      await page.send("Page.reload");
+      await see("Capture inbox");
+      assert.deepEqual(await savedAppearance(), imported);
+      await verifyWallpaperLayer();
+      await screenshot("ascend-separate-origin");
+    } finally {
+      if (destinationTarget) await browser.send("Target.closeTarget", { targetId: destinationTarget });
+      await attach(originalTarget);
+      const closed = new Promise(resolve => separateOrigin.close(resolve));
+      separateOrigin.closeAllConnections();
+      await closed;
+    }
+    assert.deepEqual(await inventory(original.active), originalAfterBackup);
+    assert.deepEqual(await savedAppearance(), appearance);
+    console.log("PASS protected synthetic workspace and separate wallpaper profile moved across origins without changing the source");
+  }
   for (const width of [320, 390, 430, 768, 1024, 1366, 1920]) {
     await page.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
     await page.send("Emulation.setEmulatedMedia", { features: [
@@ -1022,10 +1122,15 @@ try {
   assert.equal(await evaluate("Boolean(navigator.serviceWorker.controller)"), true);
   assert.equal((await selector()).active, original.active);
   assert.deepEqual(await inventory(original.active), originalAfterBackup);
-  const resources = await evaluate(`(async () => {
-    const cache = (await caches.keys()).find(name => name.startsWith("lifeos-personal-shell:"));
-    return (await (await caches.open(cache)).keys()).length;
+  const offlineShell = await evaluate(`(async () => {
+    const name = (await caches.keys()).find(name => name.startsWith("lifeos-personal-shell:"));
+    const cache = await caches.open(name);
+    const marker = new URL(".lifeos-channel", location.href).href;
+    return { resources: (await cache.keys()).filter(request => request.url !== marker).length,
+      channel: await (await cache.match(marker))?.text() };
   })()`);
+  const { resources } = offlineShell;
+  assert.equal(offlineShell.channel, releaseManifest.connectors === false ? releaseManifest.channel : undefined);
   assert.equal(resources, Object.keys(JSON.parse(assets.get(base + "personal-release.json")).files).length);
   await verifyXP(xp);
   if (prime) {
@@ -1142,10 +1247,16 @@ try {
   await click("Save profile");
   await see("Saving…");
   const nextId = serveVersion("updated");
+  const checkingUpdate = performance.now();
   await requestUpdate();
   const updateWaiting = "navigator.serviceWorker.getRegistration().then(registration => Boolean(registration.waiting))";
   await poll(async () => assert.equal(await evaluate(updateWaiting), true));
   await see("An update is ready");
+  if (releaseManifest.channel) {
+    await see("Ready to install " + releaseManifest.version);
+    await see(releaseManifest.notes[0]);
+    console.log("Verified waiting release and notes shown after " + Math.round(performance.now() - checkingUpdate) + " ms");
+  }
   assert.equal(await evaluate('document.getElementById("root").dataset.pilotVersion ?? ""'), "");
   await evaluate("window.personalPilotReleaseWrite = true");
   await see("Profile saved on this device.");

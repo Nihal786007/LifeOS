@@ -23,9 +23,9 @@
   background: radial-gradient(ellipse at 58% 0%, var(--aurora-canvas-glow), transparent 72%);
 }
 .aurora-root :is([data-lifeos-card], .lifeos-surface-panel) {
-  background: color-mix(in srgb, var(--lifeos-surface) var(--aurora-opacity), transparent);
+  background: color-mix(in srgb, color-mix(in srgb, var(--lifeos-surface), var(--lifeos-accent) var(--aurora-tint)) var(--aurora-opacity), transparent);
 }
-.aurora-root .lifeos-page-header { background: color-mix(in srgb, var(--lifeos-surface-secondary) var(--aurora-opacity), transparent); }
+.aurora-root .lifeos-page-header { background: color-mix(in srgb, color-mix(in srgb, var(--lifeos-surface-secondary), var(--lifeos-accent) var(--aurora-tint)) var(--aurora-opacity), transparent); }
 .aurora-root[data-glass="on"] :is(.aurora-studio, .aurora-hero) { backdrop-filter: blur(8px); }
 .aurora-root dialog [data-lifeos-card],
 .aurora-root [data-lifeos-card]:has(> form) {
@@ -46,7 +46,7 @@
 }
 .aurora-root [data-aurora-sidebar] {
   scrollbar-width: thin;
-  background-color: color-mix(in srgb, var(--lifeos-surface) var(--aurora-sidebar-opacity), transparent);
+  background-color: color-mix(in srgb, color-mix(in srgb, var(--lifeos-surface), var(--lifeos-accent) var(--aurora-tint)) var(--aurora-sidebar-opacity), transparent);
 }
 .aurora-root .aurora-sidebar-nav { scrollbar-width: thin; scrollbar-color: var(--lifeos-border) transparent; padding-block: .75rem; }
 .aurora-root .aurora-profile-text { overflow-wrap: anywhere; }

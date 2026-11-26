@@ -20,11 +20,11 @@ interface WorkerEvent {
   source?: { url: string };
 }
 
-function fixture(options: { scope?: string; schema?: number; databases?: { name: string; version: number }[]; fail?: string; tamper?: string } = {}) {
+function fixture(options: { scope?: string; schema?: number; channel?: string; databases?: { name: string; version: number }[]; fail?: string; tamper?: string } = {}) {
   const stores = new Map<string, Map<string, Response>>();
   const handlers = new Map<string, (event: WorkerEvent) => void>();
   const requested: string[] = [];
-  const release = { scope: "/personal/", schema: options.schema ?? 4, id: generation,
+  const release = { scope: "/personal/", schema: options.schema ?? 4, channel: options.channel, id: generation,
     files: Object.fromEntries(Object.entries(shellFiles).map(([path, value]) => [path, createHash("sha256").update(value).digest("hex")])) };
   runInNewContext(source, {
     RELEASE: release, URL, Response, crypto: webcrypto,
@@ -108,6 +108,28 @@ test("interrupted update leaves the previously installed shell and unrelated cac
   worker.stores.set("unrelated", new Map());
   await assert.rejects(worker.install(), /connection lost/);
   assert.deepEqual([...worker.stores.keys()], [previous, "unrelated"]);
+});
+
+test("public updates reject both unmarked local shells and a different public channel", async () => {
+  const worker = fixture({ channel: "preview" });
+  const stable = "lifeos-personal-shell:4:" + "b".repeat(64);
+  const old = new Map<string, Response>();
+  worker.stores.set(stable, old);
+  await assert.rejects(worker.install(), /separate origins/);
+  old.set(scope + ".lifeos-channel", new Response("stable"));
+  await assert.rejects(worker.install(), /separate origins/);
+  assert.deepEqual([...worker.stores.keys()], [stable]);
+  assert.deepEqual(worker.requested, []);
+});
+
+test("same-channel updates prepare a verified shell and retain the previous cache", async () => {
+  const worker = fixture({ channel: "stable" });
+  const previous = "lifeos-personal-shell:4:" + "b".repeat(64);
+  worker.stores.set(previous, new Map([[scope + ".lifeos-channel", new Response("stable")]]));
+  await worker.install();
+  assert.equal(await worker.stores.get(name)?.get(scope + ".lifeos-channel")?.text(), "stable");
+  assert.equal(worker.stores.has(previous), true);
+  assert.equal(await worker.ready(), true);
 });
 
 test("a mixed-version asset rejects the whole new Personal installation", async () => {

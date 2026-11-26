@@ -22,6 +22,7 @@ export function PersonalCommandPalette({ onClose, onCommand }: { onClose(): void
   const matches = commands.filter(([, title, terms]) => (title + " " + terms).toLowerCase().includes(query.toLowerCase().trim()));
   const index = Math.min(selected, Math.max(0, matches.length - 1));
   return <Modal open title="Command palette" onClose={onClose} dismissOnBackdrop>
+    <p className="text-sm text-lifeos-text-secondary"><kbd>Ctrl / ⌘ + K</kbd> opens this palette. Use <kbd>↑</kbd> and <kbd>↓</kbd> to choose, <kbd>Enter</kbd> to open, and <kbd>Esc</kbd> to close.</p>
     <form onSubmit={event => { event.preventDefault(); if (matches[index]) onCommand(matches[index][0]); }}>
       <label className="block text-sm font-semibold">Find a page or command
         <input className="lifeos-field mt-1 block w-full" value={query} aria-controls="personal-commands" onChange={event => { setQuery(event.target.value); setSelected(0); }}

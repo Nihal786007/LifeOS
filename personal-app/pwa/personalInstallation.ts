@@ -49,10 +49,12 @@ export async function requestInstallation() {
   await prompt.prompt();
 }
 
+export type OfflineStatus = { ready: boolean; version?: string; id?: string; channel?: string; notes?: string[] };
+
 export function readOfflineStatus(worker: ServiceWorker) {
-  return new Promise<{ ready: boolean; version?: string; id?: string }>(resolve => {
+  return new Promise<OfflineStatus>(resolve => {
     const { port1, port2 } = new MessageChannel();
-    const finish = (value: { ready: boolean; version?: string; id?: string }) => {
+    const finish = (value: OfflineStatus) => {
       window.clearTimeout(timeout);
       port1.close();
       resolve(value);
@@ -62,6 +64,9 @@ export function readOfflineStatus(worker: ServiceWorker) {
       ready: event.data?.ready === true,
       version: typeof event.data?.version === "string" && /^\d+\.\d+[a-zA-Z0-9.-]{0,30}$/.test(event.data.version) ? event.data.version : undefined,
       id: typeof event.data?.id === "string" && /^[a-f0-9]{64}$/.test(event.data.id) ? event.data.id : undefined,
+      channel: ["local", "stable", "preview"].includes(event.data?.channel) ? event.data.channel : undefined,
+      notes: Array.isArray(event.data?.notes) ? event.data.notes.slice(0, 8)
+        .filter((note: unknown) => typeof note === "string" && note.length <= 240) : undefined,
     });
     try { worker.postMessage("lifeos-shell-status", [port2]); }
     catch { finish({ ready: false }); }

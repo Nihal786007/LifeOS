@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readdir } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { unlockWorkspaceArchive } from "../../src/data/recovery/protectedWorkspaceArchive.ts";
 
 export function prepareHorizonFixtures(assets, base) {
   const hash = (value, encoding = "hex") => createHash("sha256").update(value).digest(encoding);
@@ -37,7 +38,9 @@ export function prepareHorizonFixtures(assets, base) {
     .replace("<script>", () => "<script>" + fixture);
   const old = JSON.parse(assets.get(base + "personal-release.json"));
   const worker = assets.get(base + "service-worker.js").toString().split("\n").slice(1).join("\n");
-  const unsigned = { scope: old.scope, schema: old.schema, version: old.version, files: { ...old.files, "connector-frame.html": hash(frame) } };
+  const { id: previousId, ...metadata } = old;
+  assert.match(previousId, /^[a-f0-9]{64}$/);
+  const unsigned = { ...metadata, files: { ...old.files, "connector-frame.html": hash(frame) } };
   const release = { ...unsigned, id: hash(JSON.stringify(unsigned) + worker) };
   assets.set(path, Buffer.from(frame));
   assets.set(base + "personal-release.json", Buffer.from(JSON.stringify(release)));
@@ -158,11 +161,31 @@ export async function runHorizonPilot({ live, click, see, evaluate, poll, fill, 
   await click("Download protected backup");
   await see("Backup download started.");
   const file = await poll(async () => {
-    const match = (await readdir(backupDir)).find(name => name.endsWith(".lifeos"));
-    assert.ok(match); return join(backupDir, match);
+    const matches = (await readdir(backupDir)).filter(name => name.endsWith(".lifeos"));
+    assert.equal(matches.length, 1, "Exactly one Horizon backup envelope in the disposable directory");
+    const path = join(backupDir, matches[0]);
+    const bytes = await readFile(path);
+    assert.ok(bytes.length > 0, "Browser finished writing the backup");
+    JSON.parse(bytes);
+    return path;
   });
+  const downloaded = await readFile(file);
+  await unlockWorkspaceArchive(downloaded.toString("utf8"), "Synthetic Horizon archive only");
+  console.log("PASS Horizon downloaded envelope decrypts and validates independently");
   await selectBackup(file);
   await fill('input[autocomplete="off"][type="password"]', "Synthetic Horizon archive only");
+  const readyFile = await evaluate(`(async () => {
+    const input = document.querySelector('input[type="file"][accept*=".lifeos"]');
+    const file = input?.files?.[0];
+    const bytes = file && await file.arrayBuffer();
+    const digest = bytes && Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
+      byte => byte.toString(16).padStart(2, "0")).join("");
+    return { size: file?.size, valid: input?.form?.checkValidity(), digest };
+  })()`);
+  assert.equal(readyFile.size, downloaded.length);
+  assert.equal(readyFile.digest, createHash("sha256").update(downloaded).digest("hex"));
+  assert.ok(readyFile.valid);
+  console.log("PASS Horizon browser can read the exact downloaded backup bytes before inspection");
   await click("Inspect backup");
   await see("Restored workspace verified");
   await click("Open restored workspace");

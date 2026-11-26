@@ -9,7 +9,7 @@ const dist = process.argv.find(arg => arg.startsWith("--build="))?.slice(8) ?? "
 const buffer = name => readFile(join(dist, name));
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 const release = JSON.parse(await buffer("personal-release.json"));
-const { id, scope, schema, version, files } = release;
+const { id, scope, schema, version, channel, notes, connectors, files } = release;
 assert.equal(scope, "/personal/");
 assert.ok(Number.isSafeInteger(schema) && schema > 0);
 assert.match(id, /^[a-f0-9]{64}$/);
@@ -22,7 +22,13 @@ assert.deepEqual(Object.keys(files).sort(), [
 const worker = await buffer("service-worker.js");
 const template = worker.toString().slice(worker.indexOf(10) + 1);
 assert.equal(worker.toString().split("\n")[0], "const RELEASE = " + JSON.stringify(release) + ";");
-assert.equal(id, hash(JSON.stringify({ scope, schema, version, files }) + template));
+assert.equal(id, hash(JSON.stringify(Object.fromEntries(Object.entries(release).filter(([key]) => key !== "id"))) + template));
+if (channel !== undefined) {
+  assert.ok(["local", "stable", "preview"].includes(channel));
+  assert.match(version, /^\d+\.\d+\.\d+$/);
+  assert.equal(connectors, channel === "local");
+  assert.ok(Array.isArray(notes) && notes.length > 0 && notes.every(note => typeof note === "string" && note.length > 0 && note.length <= 300));
+}
 assert.doesNotMatch(template, /\b(?:skipWaiting|clients\.claim|deleteDatabase)\s*\(/);
 assert.equal(containsBundleExposure(worker.toString()), false);
 
@@ -53,9 +59,12 @@ assert.match(html, /connect-src 'none'/);
 assert.match(html, /worker-src 'self'/);
 const frame = allBuffers.get("connector-frame.html").toString();
 const frameScript = frame.match(/<script>([\s\S]*)<\/script>$/)?.[1];
-assert.ok(frameScript);
+assert.equal(typeof frameScript, "string");
 assert.ok(frame.includes("script-src 'sha256-" + createHash("sha256").update(frameScript).digest("base64") + "';"));
-assert.ok(frame.includes("connect-src https://api.open-meteo.com/v1/forecast https://www.nasa.gov/news-release/feed/ https://www.nasa.gov/feed/;"));
+if (connectors === false) {
+  assert.equal(frameScript, "");
+  assert.match(frame, /connect-src 'none'/);
+} else assert.ok(frame.includes("connect-src https://api.open-meteo.com/v1/forecast https://www.nasa.gov/news-release/feed/ https://www.nasa.gov/feed/;"));
 const initial = [...html.matchAll(/(?:href|src)="\/personal\/(assets\/[^"]+)"/g)].map(match => match[1]);
 assert.ok(initial.some(name => name.endsWith(".js")));
 assert.ok(initial.some(name => name.endsWith(".css")));
@@ -63,5 +72,5 @@ const entryBytes = initial.reduce((total, name) => total + allBuffers.get(name).
 const entryGzipBytes = initial.reduce((total, name) => total + gzipSync(allBuffers.get(name)).length, 0);
 const initialJsGzipBytes = initial.filter(name => name.endsWith(".js"))
   .reduce((total, name) => total + gzipSync(allBuffers.get(name)).length, 0);
-console.log(JSON.stringify({ id, scope, schema, shellFiles: allBuffers.size, cachedBytes, entryBytes, entryGzipBytes, initialJsGzipBytes }));
+console.log(JSON.stringify({ id, scope, schema, version, channel, shellFiles: allBuffers.size, cachedBytes, entryBytes, entryGzipBytes, initialJsGzipBytes }));
 console.log("Personal PWA release checksums, icons, runtime scope, shell and security checks passed.");
