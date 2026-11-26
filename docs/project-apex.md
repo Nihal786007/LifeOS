@@ -1,15 +1,15 @@
 # Project Apex release candidate
 
-Apex starts from Ascend `68793db97226d70eaaee8715fadef1fc5354d2cf` on `feat/lifeos-premium-experience-v1`. The proposed Personal release is **1.34.0-rc.1**, with workspace schema 4 and protected archive format 1.
+Apex starts from Ascend `68793db97226d70eaaee8715fadef1fc5354d2cf` on `feat/lifeos-premium-experience-v1`. The proposed Personal release is **1.34.0-rc.1**, with workspace schema 4 and protected archive format 1. Both release packages reproduced from clean source commit `2f77dd4b9d2065c41b20d876f263c67f4ec996a6`.
 
 ## Release gates
 
 | Severity | Gate | Evidence and status |
 | --- | --- | --- |
 | High | Backup file readability | The frozen ECHO run previously failed with a generic inspection message. Fresh frozen ECHO and Ascend runs succeeded. Apex subsequently caught an Edge failure at browser file read, before decryption or candidate preparation. The complete causal relationship to the original ECHO incident remains open. |
-| High | Native installation and physical accessibility | Windows Chrome and Edge browser-tab offline operation was exercised. The test protocol does not expose native installation on this host. Installed-app launch, mobile and tablet hardware, and assistive-technology workflows require a human rehearsal. |
+| High | Mobile and assistive-technology coverage | The founder installed the isolated app and reopened it offline from Windows Start in a standalone window. Mobile and tablet hardware and assistive-technology workflows remain pending. |
 | High | Distribution approval and notices | An inventory and draft notices are available for review. Approve the rights and final packaged notices before any distribution. The repository has no declared root license. |
-| Medium | Voice coverage | The founder heard the local test phrase in the isolated pilot. Full audible workspace briefing and live microphone certification remain pending. Stable and Preview enforce text-only ECHO, including when existing browser settings opt in to audio. |
+| Medium | Voice coverage | The founder heard the local test phrase and verified that spoken task and habit counts matched the displayed synthetic briefing. Live microphone certification remains pending. Stable and Preview enforce text-only ECHO, including when existing browser settings opt in to audio. |
 | Medium | Hosted release checks | Build, source and workflow checks ran locally. Hosted CI and live HTTPS behavior require separate approval. |
 | Deferred | Horizon provider eligibility | The Stable and Preview bundles ship an inert connector frame and display the paused-source state. Local fixture tests retain the existing connector architecture and make no live provider calls. |
 
@@ -36,18 +36,25 @@ Only committed data belongs in a backup. Finish saving across all open windows b
 | Stable | `d9a743c2daf17cdbbc95a600ef4d45116c3242e12569967ad74a863bc7be36d6` |
 | Preview | `be882718906d2ab4e18740e020950c36c1689bdf9fce10587373aa1886e65d4e` |
 
-The package checksums cover the static site, scope, headers, manifest, worker and assets. Independent Stable builds returned identical manifests. Audible pilot evidence and mock scheduler tests are separate. The pilot keeps microphone use off.
+The per-file checksums cover 38 files per static site, including headers, manifest, worker and assets. Clean-commit rebuilds reproduced both channels. SHA-256 of the Stable checksum inventory is `8cc587b2f61127b4b9854a0710fab89f8910c17263f550a26c83afae8a1b7bc0`. Preview is `ce970e89aaeca1c6cf873ae7b78d8f036b004579e625560c3edff54948fb5e08`. Audible pilot evidence and mock scheduler tests are separate. The pilot keeps microphone use off.
+
+The local regression suites passed 1,310 deterministic tests, 27 demo tests, 29 theme tests and 10 scanner tests with zero skips. The 23 focused recovery and appearance tests are part of the deterministic suite. TypeScript, both Deno checks, all three builds, repository lint, whitespace, workflow YAML, PWA integrity and source and bundle scans passed. Actionlint was unavailable.
+
+Stable measures 185,345 bytes of initial gzip JavaScript and 1,587,673 bytes of offline assets, increases of 87 and 662 bytes over Ascend. Across seven headless Chrome samples, Dashboard DOM readiness was 442–479 ms with a 459 ms median (Ascend 510 ms). Readiness including two frames had a 931 ms median. Heap at readiness was 3.01–3.08 MB. In the separately run cinematic check, the 95th-percentile frame interval was 17 ms and the maximum was 616.5 ms. Chromium scheduling and contention affect these measurements. They do not establish compositor, scrolling or physical-device performance.
 
 ## Platform and accessibility evidence
 
 | Platform | Evidence | Pending |
 | --- | --- | --- |
-| Windows, Chrome and Edge | Desktop browser flows, offline cold reopen, keyboard focus and reduced-motion checks, and emulated viewports from 320 to 1920 pixels | Native installed-app launch, Narrator or NVDA, real-device compositor measurement |
+| Windows, Chrome and Edge | Desktop browser flows, offline cold reopen, keyboard focus and reduced-motion checks, and emulated viewports from 320 to 1920 pixels | Narrator or NVDA and real-device compositor measurement |
+| Windows installed PWA | Founder reported a standalone Windows Start launch. With the exact loopback server confirmed stopped, Windows Start reopened the app, Planning, ATLAS brief and Settings. | Installed-app update and broader physical-device certification |
 | Android phones and tablets | Desktop viewport emulation only | Physical device, install, cold reopen and TalkBack |
 | iPhone and iPad | Desktop viewport emulation only | Physical Safari, Add to Home Screen, cold reopen and VoiceOver |
 | macOS and other platforms | Untested | Separate browser and accessibility review |
 
 The desktop pilot covers Dashboard, Planning, Tasks, Habits, Focus, Captures, Analytics, Reviews, ATLAS and Settings. It uses bright, dark, minimal and busy wallpapers, then checks appearance persistence, keyboard navigation, dialog Escape and focus return. Review in-device readability before making broad claims about contrast over arbitrary images.
+
+**Decision.** GO for isolated founder testing with synthetic data. NO-GO for actual founder data migration, private beta distribution and public Stable release.
 
 ## Founder pilot
 
