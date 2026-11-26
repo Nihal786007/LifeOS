@@ -24,6 +24,7 @@ run("scripts/verify-personal-pwa.mjs", [`--build=${build}`]);
 const release = JSON.parse(await readFile(join(build, "personal-release.json"), "utf8"));
 assert.equal(release.channel, channel);
 assert.equal(release.connectors, false);
+assert.equal(release.audio, false);
 
 await mkdir(site);
 await cp(build, join(site, "personal"), { recursive: true, force: false, errorOnExist: true });

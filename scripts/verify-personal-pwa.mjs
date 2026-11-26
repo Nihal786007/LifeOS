@@ -25,8 +25,9 @@ assert.equal(worker.toString().split("\n")[0], "const RELEASE = " + JSON.stringi
 assert.equal(id, hash(JSON.stringify(Object.fromEntries(Object.entries(release).filter(([key]) => key !== "id"))) + template));
 if (channel !== undefined) {
   assert.ok(["local", "stable", "preview"].includes(channel));
-  assert.match(version, /^\d+\.\d+\.\d+$/);
+  assert.match(version, /^\d+\.\d+\.\d+(?:-rc\.[1-9]\d*)?$/);
   assert.equal(connectors, channel === "local");
+  if (release.audio !== undefined || /-rc\./.test(version)) assert.equal(release.audio, channel === "local");
   assert.ok(Array.isArray(notes) && notes.length > 0 && notes.every(note => typeof note === "string" && note.length > 0 && note.length <= 300));
 }
 assert.doesNotMatch(template, /\b(?:skipWaiting|clients\.claim|deleteDatabase)\s*\(/);

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readdir, readFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { unlockWorkspaceArchive } from "../../src/data/recovery/protectedWorkspaceArchive.ts";
 
@@ -48,7 +48,8 @@ export function prepareHorizonFixtures(assets, base) {
 }
 
 export async function runHorizonPilot({ live, click, see, evaluate, poll, fill, selector, inventory, viewport, screenshot,
-  reload, changeNetwork, verifyWallpaper, applyUpdate, backupDir, selectBackup, openArticle }) {
+  reload, changeNetwork, verifyWallpaper, applyUpdate, backupDir, selectBackup, selectDownloadDirectory, waitForBackupDownload, openArticle,
+  recoveryCycles = 1, retainedHorizonFixture }) {
   const source = (await selector()).active;
   const records = (id = source) => inventory(id);
   const wait = expression => poll(async () => assert.ok(await evaluate(expression), expression));
@@ -156,50 +157,110 @@ export async function runHorizonPilot({ live, click, see, evaluate, poll, fill, 
   await until("weather", "Stale");
   await evaluate('Date.now = window.horizonClock; delete window.horizonClock; document.dispatchEvent(new Event("visibilitychange"))');
   await verifyWallpaper();
-  await click("Settings");
-  await fill('input[autocomplete="new-password"]', "Synthetic Horizon archive only");
-  await click("Download protected backup");
-  await see("Backup download started.");
-  const file = await poll(async () => {
-    const matches = (await readdir(backupDir)).filter(name => name.endsWith(".lifeos"));
-    assert.equal(matches.length, 1, "Exactly one Horizon backup envelope in the disposable directory");
-    const path = join(backupDir, matches[0]);
-    const bytes = await readFile(path);
-    assert.ok(bytes.length > 0, "Browser finished writing the backup");
-    JSON.parse(bytes);
-    return path;
-  });
-  const downloaded = await readFile(file);
-  await unlockWorkspaceArchive(downloaded.toString("utf8"), "Synthetic Horizon archive only");
-  console.log("PASS Horizon downloaded envelope decrypts and validates independently");
-  await selectBackup(file);
-  await fill('input[autocomplete="off"][type="password"]', "Synthetic Horizon archive only");
-  const readyFile = await evaluate(`(async () => {
-    const input = document.querySelector('input[type="file"][accept*=".lifeos"]');
-    const file = input?.files?.[0];
-    const bytes = file && await file.arrayBuffer();
-    const digest = bytes && Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
-      byte => byte.toString(16).padStart(2, "0")).join("");
-    return { size: file?.size, valid: input?.form?.checkValidity(), digest };
-  })()`);
-  assert.equal(readyFile.size, downloaded.length);
-  assert.equal(readyFile.digest, createHash("sha256").update(downloaded).digest("hex"));
-  assert.ok(readyFile.valid);
-  console.log("PASS Horizon browser can read the exact downloaded backup bytes before inspection");
-  await click("Inspect backup");
-  await see("Restored workspace verified");
-  await click("Open restored workspace");
-  await until("weather", "Disconnected");
-  await until("news", "Disconnected");
-  const restored = (await selector()).active;
-  assert.notEqual(restored, source);
-  assert.equal((await cacheRows(restored)).length, 0);
-  await until("countdown", "Date reviewed by you");
-  await click("Settings");
-  await click("Return to previous workspace");
-  await click("Confirm return");
-  await until("weather", "Last successful update");
-  assert.deepEqual(await records(), beforeUpdate);
+  const password = "Synthetic Horizon archive only";
+  const restorePassword = 'input[autocomplete="off"][type="password"]';
+  const candidates = new Set();
+  let rejected = 0;
+  for (let cycle = 1; cycle <= recoveryCycles; cycle++) {
+    const downloadDirectory = join(backupDir, "recovery-" + cycle);
+    await mkdir(downloadDirectory);
+    await selectDownloadDirectory(downloadDirectory);
+    await click("Settings");
+    await fill('input[autocomplete="new-password"]', password);
+    const file = await waitForBackupDownload(downloadDirectory, async () => {
+      await click("Download protected backup");
+      await see("Backup download started.");
+    });
+    const downloaded = await readFile(file);
+    const archive = JSON.parse(await unlockWorkspaceArchive(downloaded.toString("utf8"), password));
+    assert.equal(archive.inventory["dashboard-layout"], 1);
+    assert.equal(archive.inventory["connector-cache"], undefined);
+    if (retainedHorizonFixture && cycle === 1) {
+      await writeFile(join(retainedHorizonFixture, "synthetic-horizon.lifeos"), downloaded, { flag: "wx" });
+    }
+    console.log("PASS Horizon cycle " + cycle + " downloaded envelope decrypts and validates independently");
+    if (cycle === 1 && recoveryCycles > 1) {
+      const envelope = JSON.parse(downloaded.toString("utf8"));
+      const altered = { ...envelope, ciphertext: (envelope.ciphertext[0] === "A" ? "B" : "A") + envelope.ciphertext.slice(1) };
+      const invalid = [
+        [file, "Incorrect synthetic Horizon password"],
+        [join(backupDir, "truncated.json"), password, downloaded.subarray(0, -10)],
+        [join(backupDir, "altered.json"), password, JSON.stringify(altered)],
+        [join(backupDir, "version.json"), password, JSON.stringify({ ...envelope, version: 99 })],
+      ];
+      const selection = await selector();
+      for (const [path, secret, data] of invalid) {
+        if (data !== undefined) await writeFile(path, data);
+        await selectBackup(path);
+        await fill(restorePassword, secret);
+        await click("Inspect backup");
+        await see("Could not verify this protected backup");
+        await poll(async () => assert.equal(await evaluate('document.querySelector(\'input[autocomplete="off"][type="password"]\')?.disabled'), false));
+        assert.deepEqual(await selector(), selection);
+        assert.deepEqual(await records(), beforeUpdate);
+        rejected++;
+      }
+      const inject = async (target, method, replacement, message) => {
+        await selectBackup(file);
+        await fill(restorePassword, password);
+        await evaluate(`(() => {
+          const prototype = ${target}.prototype;
+          const method = ${JSON.stringify(method)};
+          const saved = prototype[method];
+          prototype[method] = ${replacement};
+          window.restoreRecoveryPilotMethod = () => { prototype[method] = saved; };
+        })()`);
+        try {
+          await click("Inspect backup");
+          await see(message);
+          assert.deepEqual(await selector(), selection);
+          assert.deepEqual(await records(), beforeUpdate);
+          rejected++;
+        } finally {
+          await evaluate("window.restoreRecoveryPilotMethod(); delete window.restoreRecoveryPilotMethod");
+        }
+      };
+      await inject("Blob", "text", "function() { return Promise.reject(new DOMException('Synthetic file read denied', 'NotReadableError')); }",
+        "The selected backup file could not be read.");
+      await inject("IDBFactory", "open", `function(name, ...args) {
+        if (typeof name === "string" && name.startsWith("lifeos-universal-local-") && name !== ${JSON.stringify("lifeos-universal-local-" + source)}) {
+          throw new DOMException("Synthetic candidate storage quota", "QuotaExceededError");
+        }
+        return saved.call(this, name, ...args);
+      }`, "The backup passed verification, but the restored workspace could not be prepared.");
+    }
+    await selectBackup(file);
+    await fill(restorePassword, password);
+    const readyFile = await evaluate(`(async () => {
+      const input = document.querySelector('input[type="file"][accept*=".lifeos"]');
+      const file = input?.files?.[0];
+      const bytes = file && await file.arrayBuffer();
+      const digest = bytes && Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
+        byte => byte.toString(16).padStart(2, "0")).join("");
+      return { size: file?.size, valid: input?.form?.checkValidity(), digest };
+    })()`);
+    assert.equal(readyFile.size, downloaded.length);
+    assert.equal(readyFile.digest, createHash("sha256").update(downloaded).digest("hex"));
+    assert.ok(readyFile.valid);
+    console.log("PASS Horizon browser can read the exact downloaded backup bytes before inspection");
+    await click("Inspect backup");
+    await see("Restored workspace verified");
+    await click("Open restored workspace");
+    await until("weather", "Disconnected");
+    await until("news", "Disconnected");
+    const restored = (await selector()).active;
+    assert.notEqual(restored, source);
+    assert.ok(!candidates.has(restored));
+    candidates.add(restored);
+    assert.equal((await cacheRows(restored)).length, 0);
+    await until("countdown", "Date reviewed by you");
+    await click("Settings");
+    await click("Return to previous workspace");
+    await click("Confirm return");
+    await until("weather", "Last successful update");
+    assert.deepEqual(await records(), beforeUpdate);
+  }
+  console.log(JSON.stringify({ horizonRecovery: { restored: candidates.size, rejected, originalPreserved: true } }));
 
   await watchFrames();
   await click("Edit dashboard");

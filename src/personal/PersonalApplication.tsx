@@ -71,7 +71,7 @@ function LocalPreferences({ recovery, voiceStudio }: { recovery?: ReactNode; voi
       <p className="lifeos-page-description">Your workspace lives in this browser. Keep a protected backup to recover it on another device.</p>
       <nav className="aurora-settings-links mt-4 flex flex-wrap gap-2" aria-label="Settings sections">
         <a href="#personal-profile">Profile</a><a href="#personal-appearance">Appearance</a>
-        <a href="#personal-voice">ATLAS Voice</a><a href="#personal-privacy">Privacy and accessibility</a>
+        <a href="#personal-voice">{(import.meta.env?.PERSONAL_RELEASE_CHANNEL ?? "local") === "local" ? "ATLAS Voice" : "ATLAS Commands"}</a><a href="#personal-privacy">Privacy and accessibility</a>
         <a href="#personal-recovery">Backup and recovery</a><a href="#personal-installation">Installation and updates</a>
       </nav>
     </header>

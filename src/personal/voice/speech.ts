@@ -38,7 +38,7 @@ type Recognizer = {
   available?(options: LocalOptions): Promise<RecognitionAvailability>;
   install?(options: LocalOptions): Promise<boolean>;
 };
-type NativeSpeechWindow = Pick<Window, "speechSynthesis"> & {
+type NativeSpeechWindow = Partial<Pick<Window, "speechSynthesis">> & {
   SpeechSynthesisUtterance?: typeof SpeechSynthesisUtterance;
   SpeechRecognition?: Recognizer;
   webkitSpeechRecognition?: Recognizer;
@@ -62,7 +62,7 @@ export function browserEchoSpeech(host: NativeSpeechWindow): EchoSpeech {
   const stop = () => {
     if (!playback) return;
     playback("cancelled");
-    engine.cancel();
+    engine?.cancel();
   };
   const stopListening = () => {
     if (!microphone) return;

@@ -1,5 +1,5 @@
-export const PERSONAL_VERSION = "1.33.0";
+export const PERSONAL_VERSION = "1.34.0-rc.1";
 export const PERSONAL_RELEASE_NOTES = [
-  "Appearance Studio Pro adds custom accents, glass and tint controls, and portable profiles.",
-  "Update Center identifies the installed build and verified waiting updates.",
+  "Backup inspection distinguishes unreadable files from verification and workspace preparation failures.",
+  "ATLAS typed commands and text briefings are available. Audio and microphone access remain in the isolated pilot.",
 ] as const;

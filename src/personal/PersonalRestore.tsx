@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import Button from "../components/ui/Button";
 import { MAX_ARCHIVE_BYTES, parseWorkspaceArchive } from "../data/recovery/workspaceArchive";
 import { MAX_PROTECTED_ARCHIVE_BYTES, unlockWorkspaceArchive } from "../data/recovery/protectedWorkspaceArchive";
+import { LocalStorageError } from "../data/local/localStorageError";
 import type { PersonalRegistry, Selection, VerifiedCandidate } from "./personalRegistry";
 import type { PersonalSwitchControls } from "./PersonalStartup";
 
@@ -28,21 +29,26 @@ export function PersonalRestore({ registry, selection, controls }: {
     const secret = password.current?.value ?? "";
     if (password.current) password.current.value = "";
     setBusy(true);
+    let failure = "The selected backup file could not be read. Select the downloaded file again.";
     try {
       if (file.size > (mode === "protected" ? MAX_PROTECTED_ARCHIVE_BYTES : MAX_ARCHIVE_BYTES)) {
-        throw Error("Archive exceeds the supported file size.");
+        setError("The selected backup exceeds the supported file size.");
+        return;
       }
       const text = await file.text();
       controller.signal.throwIfAborted();
+      failure = mode === "protected"
+        ? "Could not verify this protected backup. Check the password and select a complete, supported backup file."
+        : "Could not verify this unencrypted archive. Select a complete, supported backup file.";
       const archive = mode === "protected" ? await unlockWorkspaceArchive(text, secret, controller.signal) : text;
       if (mode === "plain") await parseWorkspaceArchive(archive);
       controller.signal.throwIfAborted();
+      failure = "The backup passed verification, but the restored workspace could not be prepared. Your current workspace remains selected.";
       const verified = await registry.prepareRestore(archive, selection, controller.signal);
       if (!controller.signal.aborted) setCandidate(verified);
-    } catch {
-      if (!controller.signal.aborted) setError(mode === "protected"
-        ? "Could not verify this protected backup. Check the password, file and current workspace."
-        : "Could not verify this unencrypted archive. Check the file and current workspace.");
+    } catch (cause) {
+      if (!controller.signal.aborted) setError(cause instanceof LocalStorageError && cause.code === "revision-conflict"
+        ? "The selected workspace changed. Reopen Settings and inspect the backup again." : failure);
     } finally {
       operation.current = null;
       if (!controller.signal.aborted) setBusy(false);

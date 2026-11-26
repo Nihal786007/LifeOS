@@ -40,7 +40,8 @@ export function buildPersonalPwa(channel: "local" | "stable" | "preview"): Plugi
         files["connector-frame.html"] = sha256(frame);
         this.emitFile({ type: "asset", fileName: "connector-frame.html", source: frame });
         const worker = readAsset("worker.js").toString("utf8");
-        const release = { scope, schema: LOCAL_SCHEMA_VERSION, version: PERSONAL_VERSION, channel, notes: PERSONAL_RELEASE_NOTES, connectors, files };
+        const release = { scope, schema: LOCAL_SCHEMA_VERSION, version: PERSONAL_VERSION, channel, notes: PERSONAL_RELEASE_NOTES,
+          connectors, audio: channel === "local", files };
         const id = sha256(JSON.stringify(release) + worker);
         this.emitFile({ type: "asset", fileName: "service-worker.js",
           source: `const RELEASE = ${JSON.stringify({ ...release, id })};\n${worker}` });

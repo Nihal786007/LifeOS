@@ -5,6 +5,7 @@ import type { AtlasAIOrchestrator } from "../../atlas/orchestration/AtlasAIOrche
 import { echoPreferencesKey, readDeviceEchoPreferences } from "./echoPreferences";
 
 const Hub = lazy(() => import("./EchoHub"));
+const audioPilot = (import.meta.env?.PERSONAL_RELEASE_CHANNEL ?? "local") === "local";
 export type FocusVoiceEvent = { kind: "started" | "completed" };
 
 export function EchoEntry({ workspace, orchestrator, page, studio, focusEvent, navigate }: {
@@ -19,6 +20,7 @@ export function EchoEntry({ workspace, orchestrator, page, studio, focusEvent, n
   const [automatic, setAutomatic] = useState(false);
   const [visited, setVisited] = useState(false);
   useEffect(() => {
+    if (!audioPilot) return;
     const read = () => {
       const settings = readDeviceEchoPreferences();
       setAutomatic(settings.enabled && (settings.morning || settings.evening || settings.focus) && !settings.privacy);
@@ -31,12 +33,13 @@ export function EchoEntry({ workspace, orchestrator, page, studio, focusEvent, n
     return () => { window.clearTimeout(timer); window.removeEventListener("storage", changed); };
   }, []);
   return <>
-    <button type="button" className="echo-entry lifeos-icon-button" aria-label="Open ATLAS Voice" title="ATLAS Voice"
+    <button type="button" className="echo-entry lifeos-icon-button"
+      aria-label={audioPilot ? "Open ATLAS Voice" : "Open ATLAS Commands"} title={audioPilot ? "ATLAS Voice" : "ATLAS Commands"}
       onClick={() => { setVisited(true); setOpen(true); }}>
       <AtlasSignal compact />
     </button>
-    {(visited || studio || automatic) && <Suspense fallback={open ? <p className="echo-status" role="status">Opening ATLAS Voice…</p> : null}>
-      <Hub workspace={workspace} orchestrator={orchestrator} page={page} studio={studio} open={open}
+    {(visited || studio || automatic) && <Suspense fallback={open ? <p className="echo-status" role="status">Opening ATLAS…</p> : null}>
+      <Hub workspace={workspace} orchestrator={orchestrator} page={page} studio={studio} open={open} audioPilot={audioPilot}
         focusEvent={focusEvent} navigate={navigate} close={() => setOpen(false)} retain={() => setVisited(true)} />
     </Suspense>}
   </>;

@@ -19,12 +19,13 @@ import { EchoStudio } from "./EchoStudio";
 const promptHelp = "Try “Read my morning briefing,” “How many habits are remaining?”, “Open Planning,” “Read my plan details,” or “Review my seven-day plan.”";
 const permissionMessage = "The browser declined playback. Use Listen to response to try again.";
 
-export default function EchoHub({ workspace, orchestrator, page, studio, open, focusEvent, navigate, close, retain }: {
+export default function EchoHub({ workspace, orchestrator, page, studio, open, audioPilot, focusEvent, navigate, close, retain }: {
   workspace: PersonalWorkspace;
   orchestrator: Pick<AtlasAIOrchestrator, "buildDeterministicPackage">;
   page: string;
   studio: HTMLDivElement | null;
   open: boolean;
+  audioPilot: boolean;
   focusEvent?: FocusVoiceEvent;
   navigate(page: string): void;
   close(): void;
@@ -32,7 +33,7 @@ export default function EchoHub({ workspace, orchestrator, page, studio, open, f
 }) {
   const scope = useWorkspace();
   const base = useAtlasCanonicalState();
-  const [speech] = useState(() => browserEchoSpeech(window));
+  const [speech] = useState(() => browserEchoSpeech(audioPilot ? window : { speechSynthesis: undefined }));
   const [settings, setSettings] = useState(readDeviceEchoPreferences);
   const [voices, setVoices] = useState(speech.voices);
   const [microphone, setMicrophone] = useState<RecognitionAvailability>("unavailable");
@@ -41,6 +42,8 @@ export default function EchoHub({ workspace, orchestrator, page, studio, open, f
   const [command, setCommand] = useState("");
   const [response, setResponse] = useState("");
   const [fallback, setFallback] = useState(false);
+  const canSpeak = voices.some(voice => (!settings.voice || voice.id === settings.voice) &&
+    voice.language.toLowerCase().split("-")[0] === settings.language.toLowerCase().split("-")[0]);
   const turn = useRef(0);
   const focusActive = useRef(true);
   const playbackKind = useRef<"briefing" | "focus" | null>(null);
@@ -119,15 +122,15 @@ export default function EchoHub({ workspace, orchestrator, page, studio, open, f
     };
   }, [scope, speech, workspace]);
   useEffect(() => {
-    if (!open || !settings.enabled || !settings.microphone) return;
+    if (!audioPilot || !open || !settings.enabled || !settings.microphone) return;
     let active = true;
     void speech.recognition(settings.language).then(availability => { if (active) setMicrophone(availability); });
     return () => { active = false; };
-  }, [open, settings.enabled, settings.language, settings.microphone, speech]);
+  }, [audioPilot, open, settings.enabled, settings.language, settings.microphone, speech]);
 
   async function play(text: string, ticket: number, automatic = false, focusNotice = false, onStart?: () => void) {
     const policy = latest.current;
-    if (!current(ticket)) return;
+    if (!audioPilot || !current(ticket)) return;
     if (!speechAllowed(policy, new Date(), automatic) || (focusActive.current && !focusNotice) ||
       (automatic && !focusNotice && route.current !== "dashboard") ||
       (automatic && document.querySelector("dialog[open], [data-signature-film]"))) {
@@ -166,7 +169,7 @@ export default function EchoHub({ workspace, orchestrator, page, studio, open, f
       const text = await readEchoWorkspace(intent, base, workspace, scope, orchestrator);
       if (!current(ticket)) return;
       setResponse(text);
-      if (!speechAllowed(latest.current, new Date(), automatic)) {
+      if (!audioPilot || !speechAllowed(latest.current, new Date(), automatic)) {
         setPhase("ready");
         setStatus("Response ready in text.");
         return;
@@ -188,12 +191,12 @@ export default function EchoHub({ workspace, orchestrator, page, studio, open, f
       execute({ kind }, true, onStart)).catch(() => { /* Automatic speech requires a writable local marker. */ });
   });
   useEffect(() => {
-    if (!settings.enabled || settings.privacy || (!settings.morning && !settings.evening)) return;
+    if (!audioPilot || !settings.enabled || settings.privacy || (!settings.morning && !settings.evening)) return;
     const timer = window.setTimeout(startup, 7700);
     return () => window.clearTimeout(timer);
-  }, [settings.enabled, settings.privacy, settings.morning, settings.evening]);
+  }, [audioPilot, settings.enabled, settings.privacy, settings.morning, settings.evening]);
   const announceFocus = useEffectEvent((event: FocusVoiceEvent | undefined) => {
-    if (!event || processedFocus.current === event) return;
+    if (!audioPilot || !event || processedFocus.current === event) return;
     processedFocus.current = event;
     if (!latest.current.focus || !speechAllowed(latest.current, new Date(), true)) return;
     const ticket = interrupt();
@@ -202,7 +205,7 @@ export default function EchoHub({ workspace, orchestrator, page, studio, open, f
   useEffect(() => announceFocus(focusEvent), [focusEvent]);
 
   function startMic() {
-    if (!settings.enabled || !settings.microphone || settings.muted || microphone !== "available") return;
+    if (!audioPilot || !settings.enabled || !settings.microphone || settings.muted || microphone !== "available") return;
     const ticket = interrupt("Opening the local microphone…");
     setPhase("opening-mic");
     const started = speech.listen(settings.language, {
@@ -223,7 +226,7 @@ export default function EchoHub({ workspace, orchestrator, page, studio, open, f
     if (!started) { setPhase("error"); setStatus("Local recognition could not start. You can still type."); }
   }
   async function install() {
-    if (!settings.enabled || !settings.microphone || microphone !== "downloadable") return;
+    if (!audioPilot || !settings.enabled || !settings.microphone || microphone !== "downloadable") return;
     const ticket = interrupt("Requesting the browser’s language pack…");
     const installed = await speech.installLanguage(settings.language);
     if (!current(ticket)) return;
@@ -234,16 +237,17 @@ export default function EchoHub({ workspace, orchestrator, page, studio, open, f
     }
   }
   function dismiss() { interrupt(); setCommand(""); setResponse(""); setFallback(false); close(); }
-  const localVoiceStatus = !settings.enabled ? "Speech is off. Typed commands are available." :
-    !voices.length ? "No local synthesis voice is available in this browser." : "Speech uses a voice installed on this device.";
+  const localVoiceStatus = !audioPilot ? "Typed commands and text briefings are available. Audio and microphone access are paused in this release." :
+    !settings.enabled ? "Speech is off. Typed commands are available." :
+      !canSpeak ? "No matching local synthesis voice is available for the saved settings." : "Speech uses a voice installed on this device.";
   const usingMicrophone = phase === "opening-mic" || phase === "listening";
   return <>
-    {studio && createPortal(<EchoStudio key={JSON.stringify(settings)} settings={settings} voices={voices} save={next => { retain(); save(next); }} status={status}
+    {studio && createPortal(audioPilot ? <EchoStudio key={JSON.stringify(settings)} settings={settings} voices={voices} save={next => { retain(); save(next); }} status={status}
       test={() => void play("ATLAS Voice is ready on this device.", interrupt())} stop={() => interrupt("Voice stopped.")}
       briefing={() => void execute({ kind: "morning" })} response={response}
-      listen={() => void play(response, interrupt())} />, studio)}
+      listen={() => void play(response, interrupt())} /> : <p id="personal-voice" className="text-sm text-lifeos-text-secondary">{localVoiceStatus}</p>, studio)}
     {!open && fallback && <Button className="echo-status" variant="secondary" onClick={() => void play(response, interrupt())}>Listen to briefing</Button>}
-    <Modal open={open} title="ATLAS Voice" description={localVoiceStatus} onClose={dismiss}>
+    <Modal open={open} title={audioPilot ? "ATLAS Voice" : "ATLAS Commands"} description={localVoiceStatus} onClose={dismiss}>
       <div className="flex items-center gap-2" role="status" aria-live="polite">
         <AtlasSignal compact state={phase === "reading" ? "working" : phase === "error" ? "unavailable" : phase === "speaking" ? "available" : "ready"} />
         {status}
@@ -251,8 +255,8 @@ export default function EchoHub({ workspace, orchestrator, page, studio, open, f
       <div className="flex flex-wrap gap-2">
         <Button onClick={() => void execute({ kind: "morning" })}>Read briefing</Button>
         <Button variant="secondary" onClick={() => void execute({ kind: "evening" })}>Evening review</Button>
-        <Button variant="secondary" onClick={() => interrupt("Voice stopped.")}>Stop speaking</Button>
-        <Button variant="secondary" aria-pressed={settings.muted} onClick={() => save({ ...settings, muted: !settings.muted })}>{settings.muted ? "Unmute" : "Mute"}</Button>
+        {audioPilot && <><Button variant="secondary" onClick={() => interrupt("Voice stopped.")}>Stop speaking</Button>
+        <Button variant="secondary" aria-pressed={settings.muted} onClick={() => save({ ...settings, muted: !settings.muted })}>{settings.muted ? "Unmute" : "Mute"}</Button></>}
       </div>
       <form className="space-y-2" onSubmit={event => { event.preventDefault(); void execute(interpretEcho(command)); }}>
         <label className="block text-sm">Command
@@ -261,20 +265,20 @@ export default function EchoHub({ workspace, orchestrator, page, studio, open, f
         </label>
         <div className="flex flex-wrap gap-2">
           <Button type="submit" disabled={!command.trim()}>Send</Button>
-          <Button type="button" variant="secondary" disabled={!settings.enabled || settings.muted || !settings.microphone || microphone !== "available"}
-            onClick={() => usingMicrophone ? interrupt("Microphone closed.") : startMic()}>{usingMicrophone ? "Stop listening" : "Push to talk"}</Button>
+          {audioPilot && <Button type="button" variant="secondary" disabled={!settings.enabled || settings.muted || !settings.microphone || microphone !== "available"}
+            onClick={() => usingMicrophone ? interrupt("Microphone closed.") : startMic()}>{usingMicrophone ? "Stop listening" : "Push to talk"}</Button>}
         </div>
       </form>
-      <p className="text-sm text-lifeos-text-secondary">
+      {audioPilot && <p className="text-sm text-lifeos-text-secondary">
         {!settings.enabled || !settings.microphone ? "Enable the local microphone in Settings → ATLAS Voice to use push-to-talk." :
           microphone === "available" ? "Recognition stays on this device. It fills the command field for your review." : "Local recognition is unavailable for this language. Typed commands still work."}
-      </p>
-      {settings.enabled && settings.microphone && microphone === "downloadable" && speech.canInstallLanguage() &&
+      </p>}
+      {audioPilot && settings.enabled && settings.microphone && microphone === "downloadable" && speech.canInstallLanguage() &&
         <div className="space-y-2"><p className="text-sm">The browser can download a language pack for on-device recognition. It asks before using your microphone.</p>
           <Button variant="secondary" onClick={() => void install()}>Request local language pack</Button></div>}
       {response && <section className="space-y-2 rounded-xl border border-lifeos-divider p-3" aria-label="ATLAS response">
         <p role="status" className="break-words text-sm">{response}</p>
-        <Button variant="secondary" disabled={!settings.enabled || settings.muted} onClick={() => void play(response, interrupt())}>Listen to response</Button>
+        {audioPilot && <Button variant="secondary" disabled={!settings.enabled || settings.muted || !canSpeak} onClick={() => void play(response, interrupt())}>Listen to response</Button>}
       </section>}
       <Button variant="ghost" onClick={dismiss}>Close</Button>
     </Modal>

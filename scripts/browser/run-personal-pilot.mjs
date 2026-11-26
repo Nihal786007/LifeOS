@@ -30,12 +30,18 @@ const openingOff = process.argv.includes("--opening-off");
 const horizonLive = process.argv.includes("--horizon-live");
 const horizonFixtures = process.argv.includes("--horizon");
 const horizon = horizonLive || horizonFixtures;
+const recoveryCycles = Number(process.argv.find(arg => /^--recovery-cycles=[1-9]$/.test(arg))?.split("=")[1] ?? 1);
+const retainedHorizonFixture = process.argv.includes("--retain-synthetic-recovery-fixture") ? screenshots : undefined;
+if (process.argv.includes("--retain-synthetic-recovery-fixture") && (!horizonFixtures || !retainedHorizonFixture)) {
+  throw Error("Retaining a synthetic backup requires the controlled Horizon run and an evidence directory");
+}
 const evolution = process.argv.includes("--evolution");
 const prime = evolution || echoAuto || process.argv.includes("--prime");
 const offset = ((6 - new Date().getUTCHours() + 36) % 24) - 12;
 const primeZone = !offset ? "UTC" : "Etc/GMT" + (offset > 0 ? "-" : "+") + Math.abs(offset);
 const startupSamples = Number(process.argv.find(arg => /^--startup=[1-9]\d?$/.test(arg))?.split("=")[1] ?? 0);
 const build = process.argv.find(arg => arg.startsWith("--build="))?.slice(8) ?? "dist-personal";
+const updateBuild = process.argv.find(arg => arg.startsWith("--update-to="))?.slice(12);
 const rehearseMigration = process.argv.includes("--migration");
 if (horizonLive && horizonFixtures) throw Error("Choose live or fixture verification");
 if (startupSamples && horizon) throw Error("Startup measurements use the unmodified offline shell");
@@ -47,18 +53,31 @@ const profile = await mkdtemp(join(tempRoot, "lifeos-personal-pilot-"));
 const downloads = join(profile, "downloads");
 await mkdir(downloads);
 const base = "/personal/";
-const html = await readFile(join(build, "index.html"));
-const assets = new Map([[base, html], [base + "index.html", html]]);
-const releaseManifest = JSON.parse(await readFile(join(build, "personal-release.json"), "utf8"));
-for (const name of ["manifest.webmanifest", "connector-frame.html", "service-worker.js", "icon-192.png", "icon-512.png", "icon-maskable.png", "personal-release.json"]) {
-  if (name === "connector-frame.html" && !Object.hasOwn(releaseManifest.files, name)) continue;
-  assets.set(base + name, await readFile(join(build, name)));
+async function readFrozenBuild(directory) {
+  const manifest = await readFile(join(directory, "personal-release.json"));
+  const release = JSON.parse(manifest);
+  assert.equal(release.scope, base);
+  const worker = await readFile(join(directory, "service-worker.js"));
+  assert.equal(worker.toString().split("\n")[0], "const RELEASE = " + JSON.stringify(release) + ";");
+  const files = new Map([[base + "personal-release.json", manifest], [base + "service-worker.js", worker]]);
+  for (const [name, digest] of Object.entries(release.files)) {
+    assert.match(name, /^(?:assets\/[-a-zA-Z0-9_]+\.(?:js|css)|(?:index|connector-frame)\.html|manifest\.webmanifest|icon-(?:192|512|maskable)\.png)$/);
+    const bytes = await readFile(join(directory, name));
+    assert.equal(createHash("sha256").update(bytes).digest("hex"), digest);
+    if (!name.endsWith(".png")) assert.equal(containsBundleExposure(bytes.toString()), false);
+    files.set(base + name, bytes);
+  }
+  files.set(base, files.get(base + "index.html"));
+  return { release, files };
 }
-for (const name of await readdir(join(build, "assets"))) {
-  assert.match(name, /^[-a-zA-Z0-9_]+\.(?:js|css)$/);
-  const bytes = await readFile(join(build, "assets", name));
-  assert.equal(containsBundleExposure(bytes.toString()), false);
-  assets.set(base + "assets/" + name, bytes);
+const { release: releaseManifest, files: assets } = await readFrozenBuild(build);
+const html = assets.get(base);
+const exactUpdate = updateBuild ? await readFrozenBuild(updateBuild) : undefined;
+if (exactUpdate) {
+  assert.ok(!horizon && releaseManifest.channel);
+  assert.equal(exactUpdate.release.channel, releaseManifest.channel);
+  assert.equal(exactUpdate.release.schema, releaseManifest.schema);
+  assert.notEqual(exactUpdate.release.id, releaseManifest.id);
 }
 if (horizonFixtures) prepareHorizonFixtures(assets, base);
 const serveArtifacts = (req, res) => {
@@ -148,6 +167,23 @@ async function connect(url, onEvent = () => undefined) {
 
 
 const get = async path => (await fetch(endpoint + path, { signal: AbortSignal.timeout(1000) })).json();
+const downloadEvents = new Map();
+async function selectDownloadDirectory(downloadPath) {
+  await browser.send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath, eventsEnabled: true });
+}
+async function waitForBackupDownload(directory, trigger) {
+  downloadEvents.clear();
+  await trigger();
+  const { filePath } = await poll(async () => {
+    const matches = [...downloadEvents.values()].filter(event => event.name === "lifeos-workspace.lifeos");
+    assert.equal(matches.length, 1, "Expected exactly one protected backup download");
+    assert.equal(matches[0].state, "completed", "Chromium must report a completed protected backup");
+    return matches[0];
+  });
+  const path = join(directory, "lifeos-workspace.lifeos");
+  if (filePath) assert.equal(await realpath(filePath), await realpath(path), "The completed download is the exact selected path");
+  return path;
+}
 async function startChrome() {
   spawnError = undefined;
   const portFile = join(profile, "DevToolsActivePort");
@@ -162,8 +198,14 @@ async function startChrome() {
     assert.equal(new URL(runningVersion.webSocketDebuggerUrl).pathname, socketPath);
     return runningVersion;
   });
-  browser = await connect(version.webSocketDebuggerUrl);
-  await browser.send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: downloads });
+  browser = await connect(version.webSocketDebuggerUrl, message => {
+    const event = message.params;
+    if (message.method === "Browser.downloadWillBegin") downloadEvents.set(event.guid, { name: event.suggestedFilename });
+    if (message.method === "Browser.downloadProgress" && downloadEvents.has(event.guid)) {
+      Object.assign(downloadEvents.get(event.guid), { state: event.state, filePath: event.filePath });
+    }
+  });
+  await selectDownloadDirectory(downloads);
 }
 async function stopChrome() {
   page?.close();
@@ -531,7 +573,7 @@ try {
       await fill('input[aria-label="Button glass intensity"]', "100");
       await fill('input[aria-label="Surface tint intensity"]', "80");
       await poll(async () => assert.equal(await evaluate('document.querySelector(".aurora-root").style.getPropertyValue("--aurora-glass-light")'), "100%"));
-      await browser.send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: downloads });
+      await selectDownloadDirectory(downloads);
       await click("Export appearance profile");
       const profilePath = await poll(async () => {
         const names = (await readdir(downloads)).filter(name => name.endsWith(".json"));
@@ -578,6 +620,9 @@ try {
     assert.equal(displayed, "+" + xp);
   }
   if (signature) await recorder.start(page, "signature-cinematic");
+  if (releaseManifest.audio === false) {
+    await page.send("Page.addScriptToEvaluateOnNewDocument", { source: syntheticSpeech });
+  }
   await page.send("Page.navigate", { url: origin + base });
   await see("Welcome to LifeOS");
   if (signature) {
@@ -604,6 +649,20 @@ try {
   }
   await poll(async () => assert.equal(await evaluate("Boolean(navigator.serviceWorker.controller)"), true));
   await screenshot("empty-today");
+  if (releaseManifest.audio === false) {
+    await evaluate(`localStorage.setItem("lifeos-personal-voice-v1", JSON.stringify({
+      enabled:true, microphone:true, morning:true, evening:true, focus:true, privacy:false
+    }))`);
+    await click("Open ATLAS Commands");
+    await see("Audio and microphone access are paused in this release.");
+    await click("Read briefing");
+    await see("Response ready in text.");
+    assert.equal(await evaluate('Boolean(document.querySelector("dialog[open]")?.innerText.match(/Push to talk|Listen to response|Request local language pack/))'), false);
+    assert.deepEqual(await evaluate("({calls:echoPilot.utterances.length, checks:echoPilot.recognitionChecks.length, packs:echoPilot.installs})"),
+      {calls:0, checks:0, packs:0});
+    await click("Close");
+    console.log("PASS packaged ATLAS typed briefing with speech and microphone fenced despite saved opt-ins");
+  }
   if (echo) await proveEchoEmpty({ evaluate, poll, click, see, key, fill, screenshot, viewport, inventory, selector });
   if (echoAuto) {
     await proveScheduledEcho({ evaluate, click, see, poll, reload: () => page.send("Page.reload") });
@@ -877,9 +936,10 @@ try {
   const archiveSource = await inventory(original.active);
   const password = "Synthetic pilot archive only";
   await fill('input[autocomplete="new-password"]', password);
-  await click("Download protected backup");
-  await see("Backup download started.");
-  const backupPath = join(downloads, "lifeos-workspace.lifeos");
+  const backupPath = await waitForBackupDownload(downloads, async () => {
+    await click("Download protected backup");
+    await see("Backup download started.");
+  });
   const protectedText = await poll(() => readFile(backupPath, "utf8"));
   const envelope = JSON.parse(protectedText);
   assert.equal(envelope.type, "lifeos-protected-workspace");
@@ -1246,15 +1306,21 @@ try {
   await fill('label:has(input) input:not([type])', "Synthetic profile saved during update");
   await click("Save profile");
   await see("Saving…");
-  const nextId = serveVersion("updated");
+  let nextRelease = releaseManifest;
+  let nextId;
+  if (exactUpdate) {
+    for (const [name, bytes] of exactUpdate.files) assets.set(name, bytes);
+    nextRelease = exactUpdate.release;
+    nextId = nextRelease.id;
+  } else nextId = serveVersion("updated");
   const checkingUpdate = performance.now();
   await requestUpdate();
   const updateWaiting = "navigator.serviceWorker.getRegistration().then(registration => Boolean(registration.waiting))";
   await poll(async () => assert.equal(await evaluate(updateWaiting), true));
   await see("An update is ready");
   if (releaseManifest.channel) {
-    await see("Ready to install " + releaseManifest.version);
-    await see(releaseManifest.notes[0]);
+    await see("Ready to install " + nextRelease.version);
+    await see(nextRelease.notes[0]);
     console.log("Verified waiting release and notes shown after " + Math.round(performance.now() - checkingUpdate) + " ms");
   }
   assert.equal(await evaluate('document.getElementById("root").dataset.pilotVersion ?? ""'), "");
@@ -1273,7 +1339,11 @@ try {
   if (nativeInstalled) await attach((await installedAppCommand("launch", { manifestId })).targetId);
   else await page.send("Page.navigate", { url: manifestId });
   await see("Capture inbox");
-  assert.equal(await evaluate('document.getElementById("root").dataset.pilotVersion'), "updated");
+  if (exactUpdate) {
+    await click("Settings");
+    await see("Running version " + nextRelease.version);
+    console.log("PASS exact packaged update " + initial.id + " → " + nextId);
+  } else assert.equal(await evaluate('document.getElementById("root").dataset.pilotVersion'), "updated");
   if (signature) {
     await delay(500);
     assert.equal(await evaluate('Boolean(document.querySelector("[data-signature-film]"))'), false, "Recovering Focus suppresses the opening");
@@ -1299,7 +1369,7 @@ try {
     assert.deepEqual(outside, []);
     const backupDir = join(profile, "nexus-backups");
     await mkdir(backupDir);
-    await browser.send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: backupDir });
+    await selectDownloadDirectory(backupDir);
     await startServer();
     const applyUpdate = async () => {
       const label = prime ? "prime-layout" : horizon ? "horizon-layout" : "nexus-layout";
@@ -1310,7 +1380,7 @@ try {
       await stopServer();
       await startChrome();
       await attach((await browser.send("Target.createTarget", { url: "about:blank" })).targetId);
-      await browser.send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: backupDir });
+      await selectDownloadDirectory(backupDir);
       await page.send("Page.navigate", { url: manifestId });
       await see("Today overview");
       assert.equal(await evaluate('document.getElementById("root").dataset.pilotVersion'), label);
@@ -1331,6 +1401,7 @@ try {
       await attach(current);
     };
     const pilot = { click, see, evaluate, poll, fill, key, inventory, selector, viewport, screenshot, selectBackup,
+      selectDownloadDirectory, waitForBackupDownload,
       backupDir, applyUpdate, editInSecondWindow, reload: () => page.send("Page.reload"), insertText: text => page.send("Input.insertText", { text }),
       changeNetwork: offline => page.send("Network.emulateNetworkConditions",
         { offline, latency: 0, downloadThroughput: offline ? 0 : -1, uploadThroughput: offline ? 0 : -1 }),
@@ -1339,7 +1410,7 @@ try {
       },
     };
     if (process.argv.includes("--nexus")) await runNexusPilot(pilot);
-    if (horizon) await runHorizonPilot({ ...pilot, live: false });
+    if (horizon) await runHorizonPilot({ ...pilot, live: false, recoveryCycles, retainedHorizonFixture });
     if (prime) {
       await click("Cancel session");
       await see("Session cancelled.");
