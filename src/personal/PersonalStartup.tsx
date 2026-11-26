@@ -15,6 +15,7 @@ export interface PersonalWorkspaceViewProps {
   workspace: PersonalWorkspace;
   selected: PersonalSelection;
   controls: PersonalSwitchControls;
+  switching?: boolean;
 }
 export interface PersonalSwitchControls {
   activate(candidate: VerifiedCandidate): Promise<void>;
@@ -109,7 +110,8 @@ export function PersonalStartup({ registry, workspaceView: WorkspaceView }: Prop
   if (view.phase === "ready" && view.result.workspace) return <>
     {opening}
     {switchingUi && <p role="status" className="px-4 py-2">Switching workspace…</p>}
-    <div inert={switchingUi}><WorkspaceView registry={registry} workspace={view.result.workspace} selected={view.result} controls={controls} /></div>
+    <div inert={switchingUi}><WorkspaceView registry={registry} workspace={view.result.workspace} selected={view.result} controls={controls}
+      switching={switchingUi} /></div>
   </>;
 
   return <>{opening}<main data-personal-startup="" className="bg-lifeos-app min-h-dvh px-4 py-12 text-lifeos-text">

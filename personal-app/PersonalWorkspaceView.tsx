@@ -7,10 +7,10 @@ import { PersonalInstallationPanel } from "./pwa/PersonalInstallationPanel";
 import { PersonalCommitFeedback } from "../src/personal/appearance/PersonalCommitFeedback";
 import { workspaceKey } from "../src/workspace/workspaceIdentity";
 
-export function PersonalWorkspaceView({ registry, workspace, selected, controls }: PersonalWorkspaceViewProps) {
+export function PersonalWorkspaceView({ registry, workspace, selected, controls, switching }: PersonalWorkspaceViewProps) {
   return <CanonicalProviders identity={workspace.database.identity} services={workspace.services}>
     <PersonalCommitFeedback key={workspaceKey(workspace.database.identity)} history={workspace.services.executionHistoryRepository} />
-    <PersonalApplication workspace={workspace} recovery={<>
+    <PersonalApplication workspace={workspace} suspendVoice={switching} recovery={<>
       <div id="personal-recovery">
         <PersonalBackup workspace={workspace}>
           <PersonalRestore registry={registry} selection={selected.selection} controls={controls} />

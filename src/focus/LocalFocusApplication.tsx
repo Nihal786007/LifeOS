@@ -14,9 +14,10 @@ interface Props {
   onContinue(): void;
   onExit(): void;
   onOpenTasks?(): void;
+  onSavedSession?(kind: "started" | "completed"): void;
 }
 
-function LocalFocusScreen({ focus, orchestrator, initialTaskId, onContinue, onExit, onOpenTasks }: Props) {
+function LocalFocusScreen({ focus, orchestrator, initialTaskId, onContinue, onExit, onOpenTasks, onSavedSession }: Props) {
   const workspace = useWorkspace();
   const { tasks } = useTasks();
   const [snapshot, setSnapshot] = useState<LocalFocusSnapshot | null>(null);
@@ -109,6 +110,7 @@ function LocalFocusScreen({ focus, orchestrator, initialTaskId, onContinue, onEx
       setElapsedMs(0);
       setUncertain(false);
       setOutcome(null);
+      onSavedSession?.("started");
     });
   }
 
@@ -143,6 +145,7 @@ function LocalFocusScreen({ focus, orchestrator, initialTaskId, onContinue, onEx
       setOutcome(summary);
       setLatest(summary);
       setMessage(result.status === "saved" ? "Focus session saved." : "Saved Focus session recovered.");
+      if (result.status === "saved") onSavedSession?.("completed");
     });
   }
 

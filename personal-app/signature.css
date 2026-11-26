@@ -132,6 +132,19 @@
 .aurora-root progress { accent-color: var(--lifeos-accent); }
 @keyframes signature-page-enter { from { opacity: .78; } to { opacity: 1; } }
 
+.echo-entry, .echo-status {
+  position: fixed;
+  z-index: 35;
+  inset: auto max(.75rem, calc(env(safe-area-inset-right) + .75rem)) calc(5.75rem + env(safe-area-inset-bottom)) auto;
+}
+.echo-entry { inline-size: 44px; min-block-size: 44px; display: grid; place-items: center; }
+.echo-status {
+  inset-block-end: calc(9rem + env(safe-area-inset-bottom));
+  max-inline-size: min(18rem, calc(100vw - 1.5rem));
+  background: var(--lifeos-surface);
+  color: var(--lifeos-text);
+}
+
 .signature-atlas-signal {
   --signal: var(--lifeos-accent);
   display: inline-grid;

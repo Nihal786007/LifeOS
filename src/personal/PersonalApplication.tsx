@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { ReactNode, RefCallback } from "react";
 import AppShell from "../components/AppShell";
 import Button from "../components/ui/Button";
 import Card from "../components/ui/Card";
@@ -17,6 +17,7 @@ import { AppearanceStudio } from "./appearance/AppearanceStudio";
 import { useWorkspace } from "../workspace/workspaceContext";
 import type { PersonalWorkspace } from "./personalRegistry";
 import { PersonalCommandPalette, type PersonalCommand } from "./PersonalCommandPalette";
+import { EchoEntry, type FocusVoiceEvent } from "./voice/EchoEntry";
 
 const deterministicAtlas = new AtlasAIOrchestrator(null);
 const Statistics = lazy(() => import("../pages/Statistics"));
@@ -39,7 +40,7 @@ function PrimeContext({ workspace, page, onOpen }: { workspace: PersonalWorkspac
   </details>;
 }
 
-function LocalPreferences({ recovery }: { recovery?: ReactNode }) {
+function LocalPreferences({ recovery, voiceStudio }: { recovery?: ReactNode; voiceStudio: RefCallback<HTMLDivElement> }) {
   const { profile } = useApp();
   const { profileRepository } = useDataServices();
   const scope = useWorkspace();
@@ -70,7 +71,7 @@ function LocalPreferences({ recovery }: { recovery?: ReactNode }) {
       <p className="lifeos-page-description">Your workspace lives in this browser. Keep a protected backup to recover it on another device.</p>
       <nav className="aurora-settings-links mt-4 flex flex-wrap gap-2" aria-label="Settings sections">
         <a href="#personal-profile">Profile</a><a href="#personal-appearance">Appearance</a>
-        <a href="#personal-privacy">Privacy and accessibility</a>
+        <a href="#personal-voice">ATLAS Voice</a><a href="#personal-privacy">Privacy and accessibility</a>
         <a href="#personal-recovery">Backup and recovery</a><a href="#personal-installation">Installation and updates</a>
       </nav>
     </header>
@@ -84,6 +85,7 @@ function LocalPreferences({ recovery }: { recovery?: ReactNode }) {
       {status && <p role={failure ? "alert" : "status"} className="mt-3">{status}</p>}
     </Card>
     <AppearanceStudio />
+    <div ref={voiceStudio} />
     <Card>
       <h2 id="personal-privacy" className="text-xl font-bold">Privacy and accessibility</h2>
       <p className="mt-2 text-sm text-lifeos-text-secondary">Your workspace stays in this browser. Connected dashboard widgets ask before using their external sources.</p>
@@ -94,14 +96,16 @@ function LocalPreferences({ recovery }: { recovery?: ReactNode }) {
   </div>;
 }
 
-export function PersonalApplication({ workspace, recovery }: {
-  workspace: PersonalWorkspace; recovery?: ReactNode;
+export function PersonalApplication({ workspace, recovery, suspendVoice }: {
+  workspace: PersonalWorkspace; recovery?: ReactNode; suspendVoice?: boolean;
 }) {
   const [page, setPage] = useState("dashboard");
   const [open, setOpen] = useState(false);
   const [capture, setCapture] = useState(false);
   const [commands, setCommands] = useState(false);
   const [focusTask, setFocusTask] = useState<number>();
+  const [voiceStudio, setVoiceStudio] = useState<HTMLDivElement | null>(null);
+  const [focusEvent, setFocusEvent] = useState<FocusVoiceEvent>();
   const mainContentRef = useRef<HTMLElement>(null);
   const { addCapture, profile } = useApp();
   const goAppearance = useRef(false);
@@ -135,15 +139,14 @@ export function PersonalApplication({ workspace, recovery }: {
       else { goAppearance.current = true; navigate("settings"); }
     } else navigate(command);
   }
-  if (page === "focus") {
-    return <div className="aurora-focus"><Suspense fallback={loadingPage}>
+  return <>
+    {page === "focus" ? <div className="aurora-focus"><Suspense fallback={loadingPage}>
       <LocalFocusApplication focus={workspace.focus} orchestrator={deterministicAtlas}
         initialTaskId={focusTask} onContinue={() => navigate("focus")}
         onExit={() => { setFocusTask(undefined); navigate("dashboard"); }}
-        onOpenTasks={() => { setFocusTask(undefined); navigate("tasks"); }} />
-    </Suspense></div>;
-  }
-  return <AppShell personalNavigation personalProfile={profile} onOpenCommands={() => setCommands(true)} currentPage={page} setCurrentPage={navigate}
+        onOpenTasks={() => { setFocusTask(undefined); navigate("tasks"); }}
+        onSavedSession={kind => setFocusEvent({ kind })} />
+    </Suspense></div> : <AppShell personalNavigation personalProfile={profile} onOpenCommands={() => setCommands(true)} currentPage={page} setCurrentPage={navigate}
     navigationOpen={open} setNavigationOpen={setOpen} mainContentRef={mainContentRef}
     floatingControls={<><CaptureFab onClick={() => setCapture(true)} /><CaptureModal
       open={capture} onClose={() => setCapture(false)} onCapture={addCapture} />
@@ -171,9 +174,12 @@ export function PersonalApplication({ workspace, recovery }: {
       {page === "statistics" && <Statistics onEmptyTasks={() => navigate("tasks")} />}
       {page === "reviews" && <Reviews local onCreateLifeGoal={() => navigate("planning")} />}
     </Suspense>
-    {page === "settings" && <LocalPreferences recovery={recovery} />}
+    {page === "settings" && <LocalPreferences recovery={recovery} voiceStudio={setVoiceStudio} />}
     {page === "atlas" && <Suspense fallback={loadingPage}>
       <PersonalMorningBrief key={workspace.database.name} orchestrator={deterministicAtlas} navigate={navigate} workspace={workspace} />
     </Suspense>}
-  </AppShell>;
+    </AppShell>}
+    {!suspendVoice && <EchoEntry key={workspace.database.name} workspace={workspace} orchestrator={deterministicAtlas} page={page}
+      studio={voiceStudio} focusEvent={focusEvent} navigate={navigate} />}
+  </>;
 }

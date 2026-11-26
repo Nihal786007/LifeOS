@@ -13,10 +13,17 @@ import { prepareHorizonFixtures, runHorizonPilot } from "./horizon-pilot.mjs";
 import { runPrimePilot } from "./prime-pilot.mjs";
 import { runEvolutionPilot } from "./evolution-pilot.mjs";
 import { proveFirstOpening, proveRepeatOpening, proveSignatureControls, proveSignatureInteractions, signatureRecorder } from "./signature-pilot.mjs";
+import { proveEchoEmpty, proveEchoPopulated, proveNativeEcho, proveScheduledEcho, syntheticSpeech } from "./echo-pilot.mjs";
 
 const executable = process.argv[2];
 const screenshots = process.argv.slice(3).find(arg => !arg.startsWith("--"));
 const signature = process.argv.includes("--signature");
+const echo = process.argv.includes("--echo");
+const echoAuto = process.argv.includes("--echo-auto");
+const echoNative = process.argv.includes("--echo-native");
+const echoNativeWindow = process.argv.includes("--echo-native-window");
+if (echoNativeWindow && !echoNative) throw Error("Windowed speech verification requires the native ECHO check");
+if ((echo && echoAuto) || ((echo || echoAuto) && echoNative)) throw Error("Choose one speech verification mode");
 if (signature && !screenshots) throw Error("Pass an evidence directory for Signature motion recordings");
 const recorder = signature ? signatureRecorder(screenshots) : null;
 const openingOff = process.argv.includes("--opening-off");
@@ -24,7 +31,7 @@ const horizonLive = process.argv.includes("--horizon-live");
 const horizonFixtures = process.argv.includes("--horizon");
 const horizon = horizonLive || horizonFixtures;
 const evolution = process.argv.includes("--evolution");
-const prime = evolution || process.argv.includes("--prime");
+const prime = evolution || echoAuto || process.argv.includes("--prime");
 const offset = ((6 - new Date().getUTCHours() + 36) % 24) - 12;
 const primeZone = !offset ? "UTC" : "Etc/GMT" + (offset > 0 ? "-" : "+") + Math.abs(offset);
 const startupSamples = Number(process.argv.find(arg => /^--startup=[1-9]\d?$/.test(arg))?.split("=")[1] ?? 0);
@@ -78,7 +85,7 @@ async function stopServer() {
 }
 const origin = "http://127.0.0.1:" + serverPort;
 const manifestId = origin + base;
-const chromeArgs = ["--headless", "--remote-debugging-port=0", "--user-data-dir=" + profile,
+const chromeArgs = [...(echoNativeWindow ? [] : ["--headless"]), "--remote-debugging-port=0", "--user-data-dir=" + profile,
   "--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--disable-component-update",
   "--disable-sync", "--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1" +
   (horizonLive ? ", EXCLUDE api.open-meteo.com, EXCLUDE www.nasa.gov, EXCLUDE science.nasa.gov" : ""), "about:blank"];
@@ -223,6 +230,7 @@ try {
   await startServer();
   await startChrome();
   await attach((await browser.send("Target.createTarget", { url: "about:blank" })).targetId);
+  if (echo || echoAuto) await page.send("Page.addScriptToEvaluateOnNewDocument", { source: syntheticSpeech });
   await page.send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
     const observer = new MutationObserver(() => {
       const status = [...document.querySelectorAll("[role=status]")];
@@ -372,8 +380,12 @@ try {
       });
     }
     const trigger = await center("Command palette");
+    // Focusing the underlying control dismisses or suppresses a delayed
+    // automatic film before this pointer interaction is measured.
+    await evaluate(match("Command palette") + ".focus()");
+    await poll(async () => assert.equal(await evaluate('Boolean(document.querySelector("[data-signature-film]"))'), false));
     await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...trigger });
-    assert.ok(await evaluate('document.querySelector(".aurora-command-trigger").matches(":hover")'));
+    await poll(async () => assert.ok(await evaluate('document.querySelector(".aurora-command-trigger").matches(":hover")')));
     await page.send("Input.dispatchMouseEvent", { type: "mousePressed", ...trigger, button: "left", buttons: 1, clickCount: 1 });
     assert.ok(await evaluate('document.querySelector(".aurora-command-trigger").matches(":active")'));
     await page.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...trigger, button: "left", clickCount: 1 });
@@ -397,6 +409,11 @@ try {
     await click("Collapse sidebar");
     await poll(async () => assert.ok(await evaluate('document.querySelector("[data-collapsed]")?.getBoundingClientRect().width <= 81')));
     await click("Expand sidebar");
+    await poll(async () => assert.ok(await evaluate(`(() => {
+      const sidebar = document.querySelector("[data-aurora-sidebar]");
+      return sidebar && !sidebar.hasAttribute("data-collapsed") &&
+        !sidebar.getAnimations().some(animation => animation.transitionProperty === "width");
+    })()`), "Expanded sidebar settles before capturing wallpaper layout"));
     await page.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "k", code: "KeyK", windowsVirtualKeyCode: 75, modifiers: 2 });
     await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "k", code: "KeyK", windowsVirtualKeyCode: 75, modifiers: 2 });
     await see("Command palette");
@@ -544,7 +561,18 @@ try {
   }
   await poll(async () => assert.equal(await evaluate("Boolean(navigator.serviceWorker.controller)"), true));
   await screenshot("empty-today");
-  if (startupSamples) {
+  if (echo) await proveEchoEmpty({ evaluate, poll, click, see, key, fill, screenshot, viewport, inventory, selector });
+  if (echoAuto) {
+    await proveScheduledEcho({ evaluate, click, see, poll, reload: () => page.send("Page.reload") });
+    assert.deepEqual(outside, []);
+    assert.deepEqual(exceptions, []);
+    assert.deepEqual(contentPolicyViolations, []);
+  } else if (echoNative) {
+    await proveNativeEcho({ evaluate, click, see, poll, screenshot, key });
+    assert.deepEqual(outside, []);
+    assert.deepEqual(exceptions, []);
+    assert.deepEqual(contentPolicyViolations, []);
+  } else if (startupSamples) {
     if (openingOff) {
       await click("Settings");
       await fill('select:has(option[value="automatic"])', "off");
@@ -594,6 +622,7 @@ try {
             paintWaitMs: Math.round(audit.ready - audit.domReady), longTasks: audit.longTasks, frames: audit.frames,
             eagerConnectors: resources.filter(entry => /ConnectedWidgetView|connector-frame|transport-/.test(entry.name)).length,
             eagerPrime: resources.filter(entry => /PersonalMorningBrief|PrimeContextSummary|usePrimeDate-|RollingPlanning/.test(entry.name)).length,
+            eagerEcho: resources.filter(entry => /EchoHub-/.test(entry.name)).length,
             scripts: resources.filter(entry => new URL(entry.name).pathname.endsWith(".js")).length,
             openingRequestedBeforeReady: resources.filter(entry => /OpeningFilm/.test(entry.name)).length,
             indexedDbOpens: audit.indexedDbOpens, lastIndexedDbOpenMs: audit.lastIndexedDbOpen,
@@ -602,7 +631,7 @@ try {
         assert.ok(entry, "Dashboard and editor action become visible offline");
         return entry;
       });
-      assert.equal(measurement.frames + measurement.eagerConnectors + measurement.eagerPrime, 0);
+      assert.equal(measurement.frames + measurement.eagerConnectors + measurement.eagerPrime + measurement.eagerEcho, 0);
       assert.equal(await evaluate("Boolean(navigator.serviceWorker.controller)"), true);
       const { metrics } = await page.send("Performance.getMetrics");
       const measuredMs = name => Math.round(1000 * (metrics.find(item => item.name === name)?.value ?? 0));
@@ -723,6 +752,11 @@ try {
   await poll(async () => assert.ok(!(await inventory(initialWorkspace)).some(row => row.collection === "habit-completions")));
   if (signature) await poll(async () => assert.equal(await evaluate('Boolean(document.querySelector(".signature-commit"))'), false));
   console.log("PASS habit recorded and reversed through the weekly tracker");
+  if (echo) {
+    await page.send("Network.emulateNetworkConditions", { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
+    await proveEchoPopulated({ evaluate, click, fill, see, key, inventory, selector, screenshot });
+    await page.send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+  }
   await evaluate(match("Open Quick Capture") + ".focus()");
   await click("Open Quick Capture");
   await see("Quick Capture");
@@ -831,6 +865,13 @@ try {
   await click("Inspect backup");
   await see("Restored workspace verified");
   assert.deepEqual(await selector(), original);
+  let echoCancelsBeforeSwitch;
+  if (echo) {
+    await click("Unmute voice");
+    await click("Test voice");
+    await poll(async () => assert.equal(await evaluate("window.speechSynthesis.speaking"), true));
+    echoCancelsBeforeSwitch = await evaluate("window.echoPilot.cancelled");
+  }
   await click("Open restored workspace");
   const restored = await poll(async () => {
     const selection = await selector();
@@ -838,6 +879,11 @@ try {
     assert.equal(selection.previous, original.active);
     return selection;
   });
+  if (echo) {
+    assert.equal(await evaluate("window.speechSynthesis.speaking"), false);
+    assert.ok(await evaluate("window.echoPilot.cancelled") > echoCancelsBeforeSwitch);
+    console.log("PASS ECHO cancelled playback on protected workspace activation");
+  }
   await page.send("Page.reload", { ignoreCache: true });
   await see("Capture inbox");
   assert.deepEqual(await selector(), restored);

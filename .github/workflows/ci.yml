@@ -61,15 +61,15 @@ jobs:
       - name: Typecheck isolated Personal application
         run: npx --no-install tsc --noEmit -p personal-app/tsconfig.json
 
-      - name: Run all deterministic tests (1293, including Project Signature)
+      - name: Run all deterministic tests (1304, including Project ECHO)
         run: |
           mapfile -d '' test_files < <(git ls-files -z 'tests/**/*.test.ts')
           test "${#test_files[@]}" -gt 0
           node --experimental-strip-types --experimental-specifier-resolution=node \
             --test --test-reporter=tap "${test_files[@]}" | tee "$RUNNER_TEMP/lifeos-tests.tap"
           # Review/update this baseline deliberately when adding or removing tests.
-          grep -qx '# tests 1293' "$RUNNER_TEMP/lifeos-tests.tap"
-          grep -qx '# pass 1293' "$RUNNER_TEMP/lifeos-tests.tap"
+          grep -qx '# tests 1304' "$RUNNER_TEMP/lifeos-tests.tap"
+          grep -qx '# pass 1304' "$RUNNER_TEMP/lifeos-tests.tap"
           grep -qx '# skipped 0' "$RUNNER_TEMP/lifeos-tests.tap"
 
       - name: Run real-application demo integration tests (27, zero skipped)
