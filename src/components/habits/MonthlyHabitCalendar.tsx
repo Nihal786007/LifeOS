@@ -21,7 +21,6 @@
 // ==========================================
 
 import {
-  useEffect,
   useMemo,
   useState,
 } from "react";
@@ -40,7 +39,7 @@ import {
 
 import {
   useHabitExecution,
-} from "../../context/HabitExecutionContext";
+} from "../../context/useHabitExecution";
 
 import {
   HabitEngine,
@@ -212,54 +211,15 @@ export default function MonthlyHabitCalendar() {
     );
 
   // ========================================
-  // Keep Selected Habit Valid
-  // ========================================
-
-  useEffect(() => {
-    if (
-      activeHabits.length ===
-      0
-    ) {
-      setSelectedHabitId(
-        null
-      );
-
-      return;
-    }
-
-    const stillExists =
-      activeHabits.some(
-        (habit) =>
-          habit.id ===
-          selectedHabitId
-      );
-
-    if (
-      !stillExists
-    ) {
-      setSelectedHabitId(
-        activeHabits[0].id
-      );
-    }
-  }, [
-    activeHabits,
-    selectedHabitId,
-  ]);
-
+  // Keep selection valid when the active list changes.
   const selectedHabit =
-    useMemo(
-      () =>
-        activeHabits.find(
-          (habit) =>
-            habit.id ===
-            selectedHabitId
-        ) ??
-        null,
-      [
-        activeHabits,
-        selectedHabitId,
-      ]
-    );
+    activeHabits.find((habit) => habit.id === selectedHabitId) ??
+    activeHabits[0] ??
+    null;
+  const resolvedHabitId = selectedHabit?.id ?? null;
+  if (resolvedHabitId !== selectedHabitId) {
+    setSelectedHabitId(resolvedHabitId);
+  }
 
   // ========================================
   // Calendar Dates

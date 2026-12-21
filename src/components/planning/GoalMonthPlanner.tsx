@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useMemo,
   useState,
 } from "react";
@@ -471,18 +472,15 @@ export default function GoalMonthPlanner({
       ]
     );
 
-  function getWeeklyTargetForSlot(
-    weekStartDate: string,
-    weekEndDate: string
-  ) {
-    return monthWeeklyTargets.find(
-      (target) =>
-        target.weekStartDate ===
-          weekStartDate &&
-        target.weekEndDate ===
-          weekEndDate
-    );
-  }
+  const getWeeklyTargetForSlot = useCallback(
+    (weekStartDate: string, weekEndDate: string) =>
+      monthWeeklyTargets.find(
+        (target) =>
+          target.weekStartDate === weekStartDate &&
+          target.weekEndDate === weekEndDate
+      ),
+    [monthWeeklyTargets]
+  );
 
   function getTasksForWeeklyTarget(
     weeklyTargetId: number
@@ -573,7 +571,7 @@ export default function GoalMonthPlanner({
         ).length,
       [
         ownedWeeks,
-        monthWeeklyTargets,
+        getWeeklyTargetForSlot,
       ]
     );
 

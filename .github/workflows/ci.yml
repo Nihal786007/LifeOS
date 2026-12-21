@@ -1,0 +1,78 @@
+name: LifeOS — Public Main CI
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: public-main-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: Synthetic tests, build and security checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    env:
+      CI: 'true'
+    steps:
+      - name: Check out the pull request merge candidate
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24.18.0'
+
+      - name: Scan source and run security scanner self-tests
+        run: |
+          node scripts/ci/security-check.mjs source
+          node --test scripts/ci/security-check.test.mjs
+
+      - name: Install locked dependencies without lifecycle scripts
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Typecheck application and tests
+        run: |
+          npx --no-install tsc -b
+          npx --no-install tsc --noEmit -p tests/tsconfig.json
+
+      - name: Run 770 deterministic tests with zero failures or skips
+        run: |
+          mapfile -d '' test_files < <(git ls-files -z 'tests/**/*.test.ts')
+          test "${#test_files[@]}" -gt 0
+          node --experimental-strip-types --experimental-specifier-resolution=node \
+            --test --test-reporter=tap "${test_files[@]}" | tee "$RUNNER_TEMP/lifeos-tests.tap"
+          grep -qx '# tests 770' "$RUNNER_TEMP/lifeos-tests.tap"
+          grep -qx '# pass 770' "$RUNNER_TEMP/lifeos-tests.tap"
+          grep -qx '# fail 0' "$RUNNER_TEMP/lifeos-tests.tap"
+          grep -qx '# cancelled 0' "$RUNNER_TEMP/lifeos-tests.tap"
+          grep -qx '# skipped 0' "$RUNNER_TEMP/lifeos-tests.tap"
+
+      - name: Run mounted Chrome regression tests on synthetic data
+        run: node tests/browser/run-stabilization.mjs "$(command -v google-chrome)"
+
+      - name: Lint repository with zero warnings
+        run: npm run lint -- --max-warnings 0
+
+      - name: Build production client without deploying
+        run: npm run build
+
+      - name: Scan the client bundle
+        run: node scripts/ci/security-check.mjs bundle
+
+      - name: Check whitespace and package manifests
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git diff --check "$BASE_SHA" HEAD
+          git diff --exit-code -- package.json package-lock.json

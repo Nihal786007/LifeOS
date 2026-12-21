@@ -1,5 +1,4 @@
 import {
-  useEffect,
   useState,
 } from "react";
 
@@ -116,32 +115,14 @@ export default function MonthlyTargetModal({
         );
 
   // ==========================================
-  // Sync Locked Goal
-  // ==========================================
-
-  useEffect(() => {
-    if (!open) {
-      return;
+  // Reset the selection on open or when the caller changes the goal lock.
+  const [previousScope, setPreviousScope] = useState({ open, lockedGoalId });
+  if (previousScope.open !== open || previousScope.lockedGoalId !== lockedGoalId) {
+    setPreviousScope({ open, lockedGoalId });
+    if (open) {
+      setGoalId(lockedGoalId === undefined ? "" : String(lockedGoalId));
     }
-
-    if (
-      lockedGoalId !==
-      undefined
-    ) {
-      setGoalId(
-        String(
-          lockedGoalId
-        )
-      );
-
-      return;
-    }
-
-    setGoalId("");
-  }, [
-    lockedGoalId,
-    open,
-  ]);
+  }
 
   // ==========================================
   // Reset / Close
