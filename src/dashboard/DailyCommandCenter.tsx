@@ -19,7 +19,7 @@ import type { AtlasAIOrchestrator } from "../atlas/orchestration/AtlasAIOrchestr
 import { useAtlasCanonicalState } from "../atlas/state/useAtlasCanonicalState";
 import Button from "../components/ui/Button";
 import RecentCaptures from "../components/capture/RecentCaptures";
-import { useHabitExecution } from "../context/HabitExecutionContext";
+import { useHabitExecution } from "../context/useHabitExecution";
 import { usePlanningExecution } from "../context/PlanningExecutionContext";
 import { useGoogleCalendar } from "../connectors/googleCalendar/GoogleCalendarContext";
 import { eventOccursOnLocalDate } from "../connectors/googleCalendar/mapping";

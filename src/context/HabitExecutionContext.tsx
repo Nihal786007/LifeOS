@@ -26,11 +26,6 @@
 // - Pure mutation logic stays in engines
 // ==========================================
 
-import {
-  createContext,
-  useContext,
-} from "react";
-
 import type {
   ReactNode,
 } from "react";
@@ -56,56 +51,7 @@ import type {
   UpdateHabitInput,
 } from "../shared/habits";
 
-// ==========================================
-// Context Contract
-// ==========================================
-
-interface HabitExecutionContextValue {
-  createHabit: (
-    input: CreateHabitInput
-  ) => void;
-
-  updateHabit: (
-    habitId: number,
-    input: UpdateHabitInput
-  ) => void;
-
-  archiveHabit: (
-    habitId: number
-  ) => void;
-
-  restoreHabit: (
-    habitId: number
-  ) => void;
-
-  deleteHabit: (
-    habitId: number
-  ) => void;
-
-  completeHabit: (
-    habitId: number,
-    date: string
-  ) => void;
-
-  uncompleteHabit: (
-    habitId: number,
-    date: string
-  ) => void;
-
-  toggleHabit: (
-    habitId: number,
-    date: string
-  ) => void;
-}
-
-// ==========================================
-// Context
-// ==========================================
-
-const HabitExecutionContext =
-  createContext<
-    HabitExecutionContextValue | null
-  >(null);
+import { HabitExecutionContext } from "./useHabitExecution";
 
 // ==========================================
 // Helpers
@@ -420,23 +366,4 @@ export function HabitExecutionProvider({
       {children}
     </HabitExecutionContext.Provider>
   );
-}
-
-// ==========================================
-// Hook
-// ==========================================
-
-export function useHabitExecution() {
-  const context =
-    useContext(
-      HabitExecutionContext
-    );
-
-  if (!context) {
-    throw new Error(
-      "useHabitExecution must be used inside HabitExecutionProvider"
-    );
-  }
-
-  return context;
 }

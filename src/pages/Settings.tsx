@@ -17,7 +17,7 @@ import {
 
 import { useAuth } from "../auth/AuthContext";
 import { useApp } from "../context/AppContext";
-import { useXP } from "../context/XPContext";
+import { useXP } from "../context/useXP";
 import { useDataServices } from "../data/DataServicesContext";
 import { resetLocalTaskActivity } from "../data/reset/resetLocalTaskActivity";
 import type { UserProfile } from "../shared/types";
