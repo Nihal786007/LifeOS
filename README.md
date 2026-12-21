@@ -10,6 +10,8 @@ A personal engineering project by **Nihal Arfain Ahmed**, focused on domain-driv
 
 ## [Try the Live Demo](https://lifeos-real-demo.pages.dev/)
 
+**Reviewer walkthrough:** Open the sample-data demo. In **Planning**, create a goal, monthly outcome, weekly focus and linked task. In **Tasks**, open the linked task and start **Focus Mode**. End the session, then decide separately whether to complete the task. Return to **Dashboard** to see the updates. No sign-in is needed; reloading resets the demo.
+
 Explore **five genuine interactive modules: Dashboard, Planning, Tasks, Habits 2.0 and Focus Mode** anonymously—no sign-in required. The V2.6 demo reuses original LifeOS components and trusted engines, rather than recreating the interface.
 
 | Public demo module | What you can try |
