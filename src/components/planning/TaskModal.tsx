@@ -220,80 +220,30 @@ export default function TaskModal({
     );
 
   // ==========================================
-  // Form Synchronization
-  // ==========================================
-
-  useEffect(
-    () => {
-      if (!open) {
-        return;
-      }
-
-      setError(
-        null
-      );
-
-      if (
-        task
-      ) {
-        setTitle(
-          task.title
-        );
-
-        setDescription(
-          task.description ??
-          ""
-        );
-
-        setDueDate(
-          task.dueDate ??
-          ""
-        );
-
-        setPriority(
-          task.priority
-        );
-
-        setWeeklyTargetId(
-          task.weeklyTargetId !==
-          undefined
-            ? String(
-                task.weeklyTargetId
-              )
-            : ""
-        );
-
-        return;
-      }
-
-      setTitle("");
-
-      setDescription("");
-
-      setDueDate(
-        resolvedDefaultDueDate
-      );
-
-      setPriority(
-        "medium"
-      );
-
-      setWeeklyTargetId(
-        defaultWeeklyTargetId !==
-        undefined
-          ? String(
-              defaultWeeklyTargetId
-            )
-          : ""
-      );
-    },
-    [
-      open,
-      task,
-      resolvedDefaultDueDate,
-      defaultWeeklyTargetId,
-    ]
-  );
+  // Initialize from the caller when the dialog opens or its inputs change.
+  const [previousScope, setPreviousScope] = useState({
+    open: false,
+    task,
+    resolvedDefaultDueDate,
+    defaultWeeklyTargetId,
+  });
+  if (
+    previousScope.open !== open ||
+    previousScope.task !== task ||
+    previousScope.resolvedDefaultDueDate !== resolvedDefaultDueDate ||
+    previousScope.defaultWeeklyTargetId !== defaultWeeklyTargetId
+  ) {
+    setPreviousScope({ open, task, resolvedDefaultDueDate, defaultWeeklyTargetId });
+    if (open) {
+      const initialWeeklyTarget = task ? task.weeklyTargetId : defaultWeeklyTargetId;
+      setError(null);
+      setTitle(task?.title ?? "");
+      setDescription(task?.description ?? "");
+      setDueDate(task ? task.dueDate ?? "" : resolvedDefaultDueDate);
+      setPriority(task?.priority ?? "medium");
+      setWeeklyTargetId(initialWeeklyTarget === undefined ? "" : String(initialWeeklyTarget));
+    }
+  }
 
   // ==========================================
   // Escape Handling
