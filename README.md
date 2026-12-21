@@ -1,5 +1,17 @@
 # LifeOS
 
+## GENESIS university showcase
+
+**LifeOS Personal 2.0.0-rc.3 · GENESIS Preview** is the latest certified checkpoint of Nihal Arfain Ahmed’s independent engineering project. It brings local-first planning, Focus Studio, Analytics, and deterministic ATLAS guidance into an installable workspace. The isolated Windows Chrome rehearsal verified updates, offline reopening, and protected backup recovery using invented records. Physical mobile certification is pending.
+
+[University portfolio](https://github.com/Nihal786007/LifeOS/tree/docs/genesis-university-showcase) · [Product showcase](https://github.com/Nihal786007/LifeOS/blob/docs/genesis-university-showcase/docs/genesis-showcase.md) · [Engineering case study](https://github.com/Nihal786007/LifeOS/blob/docs/genesis-university-showcase/docs/genesis-engineering.md)
+
+[![Genuine GENESIS Preview dashboard showing an invented robotics task and reading habit](https://raw.githubusercontent.com/Nihal786007/LifeOS/docs/genesis-university-showcase/docs/images/genesis/dashboard.png)](https://github.com/Nihal786007/LifeOS/blob/docs/genesis-university-showcase/docs/genesis-showcase.md#genesis-screenshots)
+
+GENESIS is documented through the portfolio and screenshots. The [public V2.6 interactive demo](https://lifeos-real-demo.pages.dev/) remains available separately.
+
+## LifeOS overview
+
 A personal operating system for planning, execution, reflection, and intelligent life management.
 
 **Plan what matters. Focus on it. See where your attention actually went. Improve the next week.**
@@ -8,7 +20,7 @@ LifeOS connects goals, tasks, habits, focus sessions, reviews, and external cale
 
 A personal engineering project by **Nihal Arfain Ahmed**, focused on domain-driven application design, account isolation, and evidence-based assistance.
 
-## [Try the Live Demo](https://lifeos-real-demo.pages.dev/)
+## [Try the public V2.6 interactive demo](https://lifeos-real-demo.pages.dev/)
 
 Explore **five genuine interactive modules: Dashboard, Planning, Tasks, Habits 2.0 and Focus Mode** anonymously—no sign-in required. The V2.6 demo reuses original LifeOS components and trusted engines, rather than recreating the interface.
 
