@@ -1,5 +1,19 @@
 # LifeOS
 
+**An offline-first personal operating system by Nihal Arfain Ahmed.** I built LifeOS to connect long-term goals with the work I can do today, and to understand how my time and effort compare with my plans. I developed the project independently with AI assistance during implementation, testing, and documentation.
+
+[Try the public V2.6 demo](https://lifeos-real-demo.pages.dev/) · [Explore GENESIS 2.0 Preview](docs/genesis-showcase.md) · [Read the engineering case study](docs/genesis-engineering.md)
+
+## Latest certified checkpoint · GENESIS
+
+LifeOS Personal **2.0.0-rc.3** brings planning, execution, reflection, and ATLAS guidance into an installable local-first workspace. Its supported Windows Chrome rehearsal passed installation, update, cold offline startup, persistence, uninstall, reinstall, and protected backup recovery using invented records. The [case study](docs/genesis-engineering.md) records an 81-file reproducible package, 1,475 passing tests for the RC2 baseline, and 19 focused RC3 tests. The private HTTPS placeholder is configured. Physical mobile certification remains pending.
+
+ATLAS was inspired by the idea of a JARVIS-like personal assistant. GENESIS implements deterministic planning guidance, text briefings, and user-reviewed day changes. Voice conversations, advanced AI reasoning, broader memory, external connectors, and Digital Twin or Life Simulation remain research directions. GENESIS source and packages are in controlled testing. The interactive website below is the earlier V2.6 demo.
+
+[![GENESIS dashboard showing a synthetic robotics task and reading habit](docs/images/genesis/dashboard.png)](docs/genesis-showcase.md#genesis-screenshots)
+
+## Earlier public demo and authenticated application
+
 A personal operating system for planning, execution, reflection, and intelligent life management.
 
 **Plan what matters. Focus on it. See where your attention actually went. Improve the next week.**
