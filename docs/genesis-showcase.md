@@ -4,6 +4,10 @@
 
 LifeOS began with a practical question. Could one planner connect goals, daily decisions, time spent, and progress while keeping the workspace in the user's control? GENESIS is the Windows-tested Preview checkpoint of that independent project. AI assistance was used during implementation, testing, and documentation.
 
+**[Try the interactive GENESIS demo](https://lifeos-genesis.pages.dev/)**
+
+Explore the GENESIS interface in an interactive demo with a fictional student workspace. No account is needed. Changes reset on reload or with **Reset demo**. Explore Dashboard, Planning, Tasks, Habits, Calendar, Smart Notes, Focus Studio, Analytics, and the deterministic ATLAS brief. Appearance Studio includes AURA X, the cinematic opening, and optional RESONANCE audio.
+
 ## What GENESIS can do
 
 | Area | Implemented in Personal Preview |
@@ -31,7 +35,7 @@ These screenshots come from the frozen GENESIS RC3 Preview running locally in an
 
 ## Try LifeOS today
 
-Open the **[public V2.6 demo](https://lifeos-real-demo.pages.dev/)** and try Dashboard, Planning, Tasks, Habits, or Focus. It is anonymous, uses fictional in-memory data, and resets on reload. The GENESIS portfolio documents a separate, newer candidate without offering a hosted app or download. [Public demo source](https://github.com/Nihal786007/LifeOS/tree/feat/real-demo-focus-habits-v26)
+The **[earlier V2.6 demo](https://lifeos-real-demo.pages.dev/)** remains available as a fallback. Both demos use fictional in-memory data. The public GENESIS demo is a separate browser build. GENESIS Personal installation and recovery packages remain private. [Public demo source](https://github.com/Nihal786007/LifeOS/tree/feat/real-demo-focus-habits-v26)
 
 ## Development milestones
 

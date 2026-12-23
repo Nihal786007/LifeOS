@@ -2,6 +2,8 @@
 
 **Nihal Arfain Ahmed · Independent software engineering project**
 
+[Try the interactive GENESIS demo](https://lifeos-genesis.pages.dev/). The public demo runs a disposable student workspace in memory, with no account or external integrations. It is separate from the certified Windows package described in this case study.
+
 ## From a plan to a verifiable record
 
 The central design problem was keeping progress truthful when users reschedule a task, pause a focus session, or revise a plan. React and TypeScript screens consume domain state through contexts. Trusted engines own writes and validate requests against canonical records. Typed repositories persist the workspace in browser-local IndexedDB. Related local writes use transactions where the operation requires them. The calendar and analytics read recorded evidence, keeping scheduled blocks, completed tasks, habit check-ins, and focus time distinct.
