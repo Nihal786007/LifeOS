@@ -2,13 +2,13 @@
 
 **An offline-first personal operating system by Nihal Arfain Ahmed.** I built LifeOS to connect long-term goals with the work I can do today, and to understand how my time and effort compare with my plans. I developed the project independently with AI assistance during implementation, testing, and documentation.
 
-[Try the public V2.6 demo](https://lifeos-real-demo.pages.dev/) · [Explore GENESIS 2.0 Preview](docs/genesis-showcase.md) · [Read the engineering case study](docs/genesis-engineering.md)
+**[Try the interactive GENESIS demo](https://lifeos-genesis.pages.dev/)** · [Explore GENESIS 2.0 Preview](docs/genesis-showcase.md) · [Read the engineering case study](docs/genesis-engineering.md)
 
 ## Latest certified checkpoint · GENESIS
 
 LifeOS Personal **2.0.0-rc.3** brings planning, execution, reflection, and ATLAS guidance into an installable local-first workspace. Its supported Windows Chrome rehearsal passed installation, update, cold offline startup, persistence, uninstall, reinstall, and protected backup recovery using invented records. The [case study](docs/genesis-engineering.md) records an 81-file reproducible package, 1,475 passing tests for the RC2 baseline, and 19 focused RC3 tests. The private HTTPS placeholder is configured. Physical mobile certification remains pending.
 
-ATLAS was inspired by the idea of a JARVIS-like personal assistant. GENESIS implements deterministic planning guidance, text briefings, and user-reviewed day changes. Voice conversations, advanced AI reasoning, broader memory, external connectors, and Digital Twin or Life Simulation remain research directions. GENESIS source and packages are in controlled testing. The interactive website below is the earlier V2.6 demo.
+ATLAS was inspired by the idea of a JARVIS-like personal assistant. GENESIS implements deterministic planning guidance, text briefings, and user-reviewed day changes. Voice conversations, advanced AI reasoning, broader memory, external connectors, and Digital Twin or Life Simulation remain research directions. GENESIS Personal source and packages remain in controlled testing. Explore the GENESIS interface in an interactive demo with a fictional student workspace. No account is needed. Changes reset on reload or with **Reset demo**. The [earlier V2.6 demo](https://lifeos-real-demo.pages.dev/) remains available as a fallback.
 
 [![GENESIS dashboard showing a synthetic robotics task and reading habit](docs/images/genesis/dashboard.png)](docs/genesis-showcase.md#genesis-screenshots)
 
@@ -22,7 +22,7 @@ LifeOS connects goals, tasks, habits, focus sessions, reviews, and external cale
 
 A personal engineering project by **Nihal Arfain Ahmed**, focused on domain-driven application design, account isolation, and evidence-based assistance.
 
-## [Try the Live Demo](https://lifeos-real-demo.pages.dev/)
+## [Earlier V2.6 interactive demo](https://lifeos-real-demo.pages.dev/)
 
 Explore **five genuine interactive modules: Dashboard, Planning, Tasks, Habits 2.0 and Focus Mode** anonymously—no sign-in required. The V2.6 demo reuses original LifeOS components and trusted engines, rather than recreating the interface.
 
